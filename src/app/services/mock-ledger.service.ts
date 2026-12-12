@@ -1,0 +1,1270 @@
+import { Injectable, computed, signal } from '@angular/core';
+import {
+  BagEditPreview,
+  ClientOrder,
+  ClientWastageSummary,
+  InventoryEntry,
+  LedgerTab,
+  MonthlyWastageSummary,
+  Party,
+  PartyLedgerSummary,
+  PartyType,
+  PaymentMode,
+  PaymentRecord,
+  WastageEntry,
+  WastageStatus,
+} from '../models/ledger.models';
+import {
+  bagsToKg,
+  calculateBagTotalPaise,
+  calculateNetSourcePayablePaise,
+  calculateSettlementAmounts,
+  calculateWastageDeductionPaise,
+  dateToMonthKey,
+} from '../utils/ledger-math.util';
+
+interface LedgerSeedData {
+  parties: Party[];
+  inventoryEntries: InventoryEntry[];
+  clientOrders: ClientOrder[];
+  paymentRecords: PaymentRecord[];
+  wastageEntries: WastageEntry[];
+}
+
+export interface ActionResult<T = void> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+@Injectable({
+  providedIn: 'root',
+})
+export class MockLedgerService {
+  private idCounter = 100;
+
+  readonly activeTab = signal<LedgerTab>('dashboard');
+  readonly selectedMonth = signal<string>('ALL');
+  readonly toast = signal<{ text: string; type: 'success' | 'warning' | 'info' } | null>(null);
+
+  readonly parties = signal<Party[]>([]);
+  readonly inventoryEntries = signal<InventoryEntry[]>([]);
+  readonly clientOrders = signal<ClientOrder[]>([]);
+  readonly paymentRecords = signal<PaymentRecord[]>([]);
+  readonly wastageEntries = signal<WastageEntry[]>([]);
+
+  constructor() {
+    this.resetMockData(false);
+  }
+
+  // ---------- Party & Month Selectors ----------
+
+  readonly sourceParty = computed<Party | null>(
+    () => this.parties().find((p) => p.type === PartyType.SOURCE) ?? null,
+  );
+
+  readonly clients = computed<Party[]>(() =>
+    this.parties().filter((p) => p.type === PartyType.CLIENT),
+  );
+
+  readonly partyMap = computed<Map<string, Party>>(() => {
+    const map = new Map<string, Party>();
+    for (const party of this.parties()) {
+      map.set(party.id, party);
+    }
+    return map;
+  });
+
+  readonly availableMonths = computed<string[]>(() => {
+    const months = new Set<string>();
+    for (const entry of this.inventoryEntries()) months.add(entry.monthKey);
+    for (const order of this.clientOrders()) months.add(order.monthKey);
+    for (const wastage of this.wastageEntries()) months.add(wastage.monthKey);
+    return Array.from(months).sort((a, b) => b.localeCompare(a));
+  });
+
+  // ---------- Filtered Lists (by Global Month Filter) ----------
+
+  readonly filteredInventoryEntries = computed<InventoryEntry[]>(() => {
+    const month = this.selectedMonth();
+    const list =
+      month === 'ALL'
+        ? this.inventoryEntries()
+        : this.inventoryEntries().filter((e) => e.monthKey === month);
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  });
+
+  readonly filteredClientOrders = computed<ClientOrder[]>(() => {
+    const month = this.selectedMonth();
+    const list =
+      month === 'ALL'
+        ? this.clientOrders()
+        : this.clientOrders().filter((o) => o.monthKey === month);
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  });
+
+  readonly filteredWastageEntries = computed<WastageEntry[]>(() => {
+    const month = this.selectedMonth();
+    const list =
+      month === 'ALL'
+        ? this.wastageEntries()
+        : this.wastageEntries().filter((w) => w.monthKey === month);
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  });
+
+  // ---------- Global Physical Stock (25 kg Bags) ----------
+
+  readonly totalPurchasedBags = computed<number>(() =>
+    this.inventoryEntries().reduce((sum, entry) => sum + entry.bags, 0),
+  );
+
+  readonly totalOrderedBags = computed<number>(() =>
+    this.clientOrders().reduce((sum, order) => sum + order.bags, 0),
+  );
+
+  readonly stockOnHandBags = computed<number>(
+    () => this.totalPurchasedBags() - this.totalOrderedBags(),
+  );
+
+  readonly stockOnHandKg = computed<number>(() => bagsToKg(this.stockOnHandBags()));
+
+  // ---------- Cumulative Source Payable & Deductions ----------
+
+  readonly totalInventoryCostPaise = computed<number>(() =>
+    this.inventoryEntries().reduce((sum, e) => sum + e.totalAmountPaise, 0),
+  );
+
+  readonly directSourcePaymentsPaise = computed<number>(() =>
+    this.inventoryEntries().reduce((sum, e) => sum + e.paidAmountPaise, 0),
+  );
+
+  readonly totalWastageDeductionsPaise = computed<number>(() =>
+    this.wastageEntries()
+      .filter((w) => w.status === WastageStatus.DEDUCTED)
+      .reduce((sum, w) => sum + w.deductionAmountPaise, 0),
+  );
+
+  readonly netSourcePayablePaise = computed<number>(() =>
+    calculateNetSourcePayablePaise(
+      this.totalInventoryCostPaise(),
+      this.directSourcePaymentsPaise(),
+      this.totalWastageDeductionsPaise(),
+    ),
+  );
+
+  // ---------- Period-Scoped KPIs (Reflects Selected Month or ALL) ----------
+
+  readonly periodInventoryCostPaise = computed<number>(() =>
+    this.filteredInventoryEntries().reduce((sum, e) => sum + e.totalAmountPaise, 0),
+  );
+
+  readonly periodInventoryPaidPaise = computed<number>(() =>
+    this.filteredInventoryEntries().reduce((sum, e) => sum + e.paidAmountPaise, 0),
+  );
+
+  readonly periodInventoryBags = computed<number>(() =>
+    this.filteredInventoryEntries().reduce((sum, e) => sum + e.bags, 0),
+  );
+
+  readonly periodOrderRevenuePaise = computed<number>(() =>
+    this.filteredClientOrders().reduce((sum, o) => sum + o.totalAmountPaise, 0),
+  );
+
+  readonly periodOrderPaidPaise = computed<number>(() =>
+    this.filteredClientOrders().reduce((sum, o) => sum + o.paidAmountPaise, 0),
+  );
+
+  readonly periodOrderBalanceDuePaise = computed<number>(() =>
+    this.filteredClientOrders().reduce((sum, o) => sum + o.balanceDuePaise, 0),
+  );
+
+  readonly periodOrderOverpaymentPaise = computed<number>(() =>
+    this.filteredClientOrders().reduce((sum, o) => sum + o.overpaymentPaise, 0),
+  );
+
+  readonly periodOrderBags = computed<number>(() =>
+    this.filteredClientOrders().reduce((sum, o) => sum + o.bags, 0),
+  );
+
+  readonly periodWastageGrams = computed<number>(() =>
+    this.filteredWastageEntries().reduce((sum, w) => sum + w.wastageGrams, 0),
+  );
+
+  readonly periodPendingWastageGrams = computed<number>(() =>
+    this.filteredWastageEntries()
+      .filter((w) => w.status === WastageStatus.PENDING_SOURCE_RATE)
+      .reduce((sum, w) => sum + w.wastageGrams, 0),
+  );
+
+  readonly periodWastageDeductionPaise = computed<number>(() =>
+    this.filteredWastageEntries()
+      .filter((w) => w.status === WastageStatus.DEDUCTED)
+      .reduce((sum, w) => sum + w.deductionAmountPaise, 0),
+  );
+
+  // ---------- Aggregated Wastage Tables ----------
+
+  readonly monthlyWastageSummaries = computed<MonthlyWastageSummary[]>(() => {
+    const grouped = new Map<string, MonthlyWastageSummary>();
+    for (const entry of this.wastageEntries()) {
+      const existing = grouped.get(entry.monthKey) ?? {
+        monthKey: entry.monthKey,
+        entryCount: 0,
+        totalGrams: 0,
+        pendingGrams: 0,
+        deductedGrams: 0,
+        totalDeductionPaise: 0,
+      };
+      existing.entryCount += 1;
+      existing.totalGrams += entry.wastageGrams;
+      if (entry.status === WastageStatus.DEDUCTED) {
+        existing.deductedGrams += entry.wastageGrams;
+        existing.totalDeductionPaise += entry.deductionAmountPaise;
+      } else {
+        existing.pendingGrams += entry.wastageGrams;
+      }
+      grouped.set(entry.monthKey, existing);
+    }
+    return Array.from(grouped.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+  });
+
+  readonly clientWastageSummaries = computed<ClientWastageSummary[]>(() => {
+    const entries = this.filteredWastageEntries();
+    const parties = this.partyMap();
+    const grouped = new Map<string, ClientWastageSummary>();
+
+    for (const client of this.clients()) {
+      grouped.set(client.id, {
+        clientId: client.id,
+        clientName: client.name,
+        entryCount: 0,
+        totalGrams: 0,
+        pendingGrams: 0,
+        deductedGrams: 0,
+        totalDeductionPaise: 0,
+      });
+    }
+
+    for (const entry of entries) {
+      const existing = grouped.get(entry.clientId) ?? {
+        clientId: entry.clientId,
+        clientName: parties.get(entry.clientId)?.name ?? 'Unknown Client',
+        entryCount: 0,
+        totalGrams: 0,
+        pendingGrams: 0,
+        deductedGrams: 0,
+        totalDeductionPaise: 0,
+      };
+      existing.entryCount += 1;
+      existing.totalGrams += entry.wastageGrams;
+      if (entry.status === WastageStatus.DEDUCTED) {
+        existing.deductedGrams += entry.wastageGrams;
+        existing.totalDeductionPaise += entry.deductionAmountPaise;
+      } else {
+        existing.pendingGrams += entry.wastageGrams;
+      }
+      grouped.set(entry.clientId, existing);
+    }
+
+    return Array.from(grouped.values()).sort((a, b) => b.totalGrams - a.totalGrams);
+  });
+
+  // ---------- Party Summaries (for Parties & Balances Table) ----------
+
+  readonly partyLedgerSummaries = computed<PartyLedgerSummary[]>(() => {
+    const invEntries = this.filteredInventoryEntries();
+    const orders = this.filteredClientOrders();
+    const wastages = this.filteredWastageEntries();
+
+    return this.parties().map((party) => {
+      if (party.type === PartyType.SOURCE) {
+        const partyInv = invEntries.filter((e) => e.sourceId === party.id);
+        const totalBags = partyInv.reduce((s, e) => s + e.bags, 0);
+        const grossAmountPaise = partyInv.reduce((s, e) => s + e.totalAmountPaise, 0);
+        const paidAmountPaise = partyInv.reduce((s, e) => s + e.paidAmountPaise, 0);
+        const wastageGrams = wastages.reduce((s, w) => s + w.wastageGrams, 0);
+        const wastageDeductionPaise = wastages
+          .filter((w) => w.status === WastageStatus.DEDUCTED)
+          .reduce((s, w) => s + w.deductionAmountPaise, 0);
+
+        return {
+          party,
+          entryCount: partyInv.length,
+          totalBags,
+          totalKg: bagsToKg(totalBags),
+          grossAmountPaise,
+          paidAmountPaise,
+          balanceDuePaise: Math.max(0, grossAmountPaise - paidAmountPaise),
+          overpaymentCreditPaise: 0,
+          wastageGrams,
+          wastageDeductionPaise,
+          netSourcePayablePaise: calculateNetSourcePayablePaise(
+            grossAmountPaise,
+            paidAmountPaise,
+            wastageDeductionPaise,
+          ),
+        };
+      }
+
+      const clientOrders = orders.filter((o) => o.clientId === party.id);
+      const clientWastage = wastages.filter((w) => w.clientId === party.id);
+      const totalBags = clientOrders.reduce((s, o) => s + o.bags, 0);
+      const grossAmountPaise = clientOrders.reduce((s, o) => s + o.totalAmountPaise, 0);
+      const paidAmountPaise = clientOrders.reduce((s, o) => s + o.paidAmountPaise, 0);
+      const balanceDuePaise = clientOrders.reduce((s, o) => s + o.balanceDuePaise, 0);
+      const overpaymentCreditPaise = clientOrders.reduce((s, o) => s + o.overpaymentPaise, 0);
+      const wastageGrams = clientWastage.reduce((s, w) => s + w.wastageGrams, 0);
+      const wastageDeductionPaise = clientWastage
+        .filter((w) => w.status === WastageStatus.DEDUCTED)
+        .reduce((s, w) => s + w.deductionAmountPaise, 0);
+
+      return {
+        party,
+        entryCount: clientOrders.length,
+        totalBags,
+        totalKg: bagsToKg(totalBags),
+        grossAmountPaise,
+        paidAmountPaise,
+        balanceDuePaise,
+        overpaymentCreditPaise,
+        wastageGrams,
+        wastageDeductionPaise,
+        netSourcePayablePaise: 0,
+      };
+    });
+  });
+
+  // ---------- Helpers ----------
+
+  getPartyName(partyId: string): string {
+    return this.partyMap().get(partyId)?.name ?? 'Unknown Party';
+  }
+
+  getPaymentsForTarget(targetType: 'INVENTORY' | 'ORDER', targetId: string): PaymentRecord[] {
+    return this.paymentRecords()
+      .filter((p) => p.targetType === targetType && p.targetId === targetId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  setTab(tab: LedgerTab): void {
+    this.activeTab.set(tab);
+  }
+
+  setMonthFilter(monthKey: string): void {
+    this.selectedMonth.set(monthKey);
+  }
+
+  showToast(text: string, type: 'success' | 'warning' | 'info' = 'success'): void {
+    this.toast.set({ text, type });
+    setTimeout(() => {
+      if (this.toast()?.text === text) {
+        this.toast.set(null);
+      }
+    }, 4000);
+  }
+
+  dismissToast(): void {
+    this.toast.set(null);
+  }
+
+  private nextId(prefix: string): string {
+    this.idCounter += 1;
+    return `${prefix}-${this.idCounter}`;
+  }
+
+  // ---------- Inventory Actions ----------
+
+  addInventoryEntry(input: {
+    date: string;
+    sourceId: string;
+    bags: number;
+    ratePerKgPaise: number;
+    paymentMode: PaymentMode;
+    paidAmountPaise: number;
+    notes?: string;
+  }): ActionResult<InventoryEntry> {
+    const bags = Math.trunc(input.bags);
+    if (bags < 1) {
+      return { ok: false, error: 'Inventory bags must be at least 1 integer bag.' };
+    }
+    if (input.ratePerKgPaise <= 0) {
+      return { ok: false, error: 'Rate per kg must be greater than ₹0.00.' };
+    }
+
+    const totalAmountPaise = calculateBagTotalPaise(bags, input.ratePerKgPaise);
+    if (
+      input.paymentMode === PaymentMode.PARTIAL_PAYMENT &&
+      (input.paidAmountPaise < 0 || input.paidAmountPaise >= totalAmountPaise)
+    ) {
+      return {
+        ok: false,
+        error: 'Partial payment must be at least ₹0.00 and strictly less than total amount.',
+      };
+    }
+
+    const settlement = calculateSettlementAmounts(
+      totalAmountPaise,
+      input.paymentMode,
+      input.paidAmountPaise,
+    );
+
+    const monthKey = dateToMonthKey(input.date);
+    const id = this.nextId('inv');
+    const now = new Date().toISOString();
+
+    const newEntry: InventoryEntry = {
+      id,
+      date: input.date,
+      monthKey,
+      sourceId: input.sourceId,
+      bags,
+      ratePerKgPaise: Math.trunc(input.ratePerKgPaise),
+      totalAmountPaise,
+      paymentMode: input.paymentMode,
+      paidAmountPaise: settlement.paidAmountPaise,
+      balanceDuePaise: settlement.balanceDuePaise,
+      notes: input.notes?.trim() || undefined,
+      createdAt: now,
+    };
+
+    this.inventoryEntries.update((list) => [newEntry, ...list]);
+
+    if (settlement.paidAmountPaise > 0) {
+      const payment: PaymentRecord = {
+        id: this.nextId('pay'),
+        date: input.date,
+        monthKey,
+        targetType: 'INVENTORY',
+        targetId: id,
+        partyId: input.sourceId,
+        amountPaise: settlement.paidAmountPaise,
+        notes:
+          input.paymentMode === PaymentMode.FULL_PAYMENT
+            ? 'Full settlement at stock receipt'
+            : 'Initial partial payment at stock receipt',
+        createdAt: now,
+      };
+      this.paymentRecords.update((list) => [payment, ...list]);
+    }
+
+    this.showToast(`Added ${bags} bags (${bagsToKg(bags)} kg) to inventory.`);
+    return { ok: true, data: newEntry };
+  }
+
+  recordInventoryPayment(input: {
+    inventoryId: string;
+    date: string;
+    amountPaise: number;
+    notes?: string;
+  }): ActionResult {
+    const entry = this.inventoryEntries().find((e) => e.id === input.inventoryId);
+    if (!entry) {
+      return { ok: false, error: 'Inventory entry not found.' };
+    }
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Payment amount must be greater than ₹0.00.' };
+    }
+    if (amountPaise > entry.balanceDuePaise) {
+      return { ok: false, error: 'Payment exceeds remaining inventory balance due.' };
+    }
+
+    const newPaid = entry.paidAmountPaise + amountPaise;
+    const newBalance = Math.max(0, entry.totalAmountPaise - newPaid);
+
+    this.inventoryEntries.update((list) =>
+      list.map((e) =>
+        e.id === entry.id
+          ? {
+              ...e,
+              paidAmountPaise: newPaid,
+              balanceDuePaise: newBalance,
+            }
+          : e,
+      ),
+    );
+
+    const payment: PaymentRecord = {
+      id: this.nextId('pay'),
+      date: input.date,
+      monthKey: dateToMonthKey(input.date),
+      targetType: 'INVENTORY',
+      targetId: entry.id,
+      partyId: entry.sourceId,
+      amountPaise,
+      notes: input.notes?.trim() || 'Follow-up source payment',
+      createdAt: new Date().toISOString(),
+    };
+    this.paymentRecords.update((list) => [payment, ...list]);
+
+    this.showToast('Recorded follow-up payment to source.');
+    return { ok: true };
+  }
+
+  // ---------- Client Order Actions ----------
+
+  addClientOrder(input: {
+    date: string;
+    clientId: string;
+    bags: number;
+    ratePerKgPaise: number;
+    paymentMode: PaymentMode;
+    paidAmountPaise: number;
+    notes?: string;
+  }): ActionResult<ClientOrder> {
+    const bags = Math.trunc(input.bags);
+    if (bags < 1) {
+      return { ok: false, error: 'Order bags must be at least 1 integer bag.' };
+    }
+    if (bags > this.stockOnHandBags()) {
+      return {
+        ok: false,
+        error: `Insufficient stock: requested ${bags} bags, only ${this.stockOnHandBags()} bags on hand.`,
+      };
+    }
+    if (input.ratePerKgPaise <= 0) {
+      return { ok: false, error: 'Rate per kg must be greater than ₹0.00.' };
+    }
+
+    const totalAmountPaise = calculateBagTotalPaise(bags, input.ratePerKgPaise);
+    if (
+      input.paymentMode === PaymentMode.PARTIAL_PAYMENT &&
+      (input.paidAmountPaise < 0 || input.paidAmountPaise >= totalAmountPaise)
+    ) {
+      return {
+        ok: false,
+        error: 'Partial payment must be at least ₹0.00 and strictly less than total order amount.',
+      };
+    }
+
+    const settlement = calculateSettlementAmounts(
+      totalAmountPaise,
+      input.paymentMode,
+      input.paidAmountPaise,
+    );
+
+    const monthKey = dateToMonthKey(input.date);
+    const id = this.nextId('ord');
+    const now = new Date().toISOString();
+
+    const newOrder: ClientOrder = {
+      id,
+      date: input.date,
+      monthKey,
+      clientId: input.clientId,
+      bags,
+      originalBags: bags,
+      ratePerKgPaise: Math.trunc(input.ratePerKgPaise),
+      totalAmountPaise,
+      paymentMode: input.paymentMode,
+      paidAmountPaise: settlement.paidAmountPaise,
+      balanceDuePaise: settlement.balanceDuePaise,
+      overpaymentPaise: settlement.overpaymentPaise,
+      notes: input.notes?.trim() || undefined,
+      createdAt: now,
+    };
+
+    this.clientOrders.update((list) => [newOrder, ...list]);
+
+    if (settlement.paidAmountPaise > 0) {
+      const payment: PaymentRecord = {
+        id: this.nextId('pay'),
+        date: input.date,
+        monthKey,
+        targetType: 'ORDER',
+        targetId: id,
+        partyId: input.clientId,
+        amountPaise: settlement.paidAmountPaise,
+        notes:
+          input.paymentMode === PaymentMode.FULL_PAYMENT
+            ? 'Full payment with order'
+            : 'Initial partial payment with order',
+        createdAt: now,
+      };
+      this.paymentRecords.update((list) => [payment, ...list]);
+    }
+
+    this.showToast(`Created order for ${bags} bags (${bagsToKg(bags)} kg).`);
+    return { ok: true, data: newOrder };
+  }
+
+  previewOrderBagEdit(orderId: string, newBagsInput: number): BagEditPreview | null {
+    const order = this.clientOrders().find((o) => o.id === orderId);
+    if (!order) return null;
+
+    const newBags = Math.max(0, Math.trunc(newBagsInput || 0));
+    const newTotalAmountPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const newBalanceDuePaise = Math.max(0, newTotalAmountPaise - order.paidAmountPaise);
+    const overpaymentPaise = Math.max(0, order.paidAmountPaise - newTotalAmountPaise);
+
+    return {
+      previousBags: order.bags,
+      newBags,
+      bagsDelta: order.bags - newBags,
+      newTotalAmountPaise,
+      paidAmountPaise: order.paidAmountPaise,
+      newBalanceDuePaise,
+      overpaymentPaise,
+    };
+  }
+
+  editClientOrderBags(input: {
+    orderId: string;
+    newBags: number;
+    notes?: string;
+  }): ActionResult<BagEditPreview> {
+    const order = this.clientOrders().find((o) => o.id === input.orderId);
+    if (!order) {
+      return { ok: false, error: 'Order not found.' };
+    }
+
+    const newBags = Math.trunc(input.newBags);
+    if (newBags < 1) {
+      return { ok: false, error: 'Order must keep at least 1 bag.' };
+    }
+
+    const additionalBagsNeeded = newBags - order.bags;
+    if (additionalBagsNeeded > this.stockOnHandBags()) {
+      return {
+        ok: false,
+        error: `Cannot increase order by ${additionalBagsNeeded} bags; only ${this.stockOnHandBags()} bags available in stock.`,
+      };
+    }
+
+    const preview = this.previewOrderBagEdit(order.id, newBags);
+    if (!preview) {
+      return { ok: false, error: 'Unable to calculate order adjustment.' };
+    }
+
+    const now = new Date().toISOString();
+    this.clientOrders.update((list) =>
+      list.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              bags: newBags,
+              totalAmountPaise: preview.newTotalAmountPaise,
+              balanceDuePaise: preview.newBalanceDuePaise,
+              overpaymentPaise: preview.overpaymentPaise,
+              notes: input.notes?.trim() || o.notes,
+              lastEditedAt: now,
+            }
+          : o,
+      ),
+    );
+
+    if (preview.bagsDelta > 0) {
+      const creditMsg =
+        preview.overpaymentPaise > 0
+          ? ' Overpayment credit flagged on order.'
+          : '';
+      this.showToast(
+        `Returned ${preview.bagsDelta} bag(s) to stock (${order.bags} → ${newBags}).${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
+      );
+    } else if (preview.bagsDelta < 0) {
+      this.showToast(`Updated order bags (${order.bags} → ${newBags}).`);
+    }
+
+    return { ok: true, data: preview };
+  }
+
+  recordOrderPayment(input: {
+    orderId: string;
+    date: string;
+    amountPaise: number;
+    notes?: string;
+  }): ActionResult {
+    const order = this.clientOrders().find((o) => o.id === input.orderId);
+    if (!order) {
+      return { ok: false, error: 'Client order not found.' };
+    }
+
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Payment amount must be greater than ₹0.00.' };
+    }
+    if (amountPaise > order.balanceDuePaise) {
+      return { ok: false, error: 'Payment exceeds remaining order balance due.' };
+    }
+
+    const newPaid = order.paidAmountPaise + amountPaise;
+    const newBalance = Math.max(0, order.totalAmountPaise - newPaid);
+    const newOverpayment = Math.max(0, newPaid - order.totalAmountPaise);
+
+    this.clientOrders.update((list) =>
+      list.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              paidAmountPaise: newPaid,
+              balanceDuePaise: newBalance,
+              overpaymentPaise: newOverpayment,
+            }
+          : o,
+      ),
+    );
+
+    const payment: PaymentRecord = {
+      id: this.nextId('pay'),
+      date: input.date,
+      monthKey: dateToMonthKey(input.date),
+      targetType: 'ORDER',
+      targetId: order.id,
+      partyId: order.clientId,
+      amountPaise,
+      notes: input.notes?.trim() || 'Follow-up client payment',
+      createdAt: new Date().toISOString(),
+    };
+    this.paymentRecords.update((list) => [payment, ...list]);
+
+    this.showToast('Recorded follow-up client payment.');
+    return { ok: true };
+  }
+
+  // ---------- Wastage Return & Source Deduction Actions ----------
+
+  addWastageEntry(input: {
+    date: string;
+    monthKey?: string;
+    clientId: string;
+    orderId?: string;
+    wastageGrams: number;
+    notes?: string;
+  }): ActionResult<WastageEntry> {
+    const grams = Math.trunc(input.wastageGrams);
+    if (grams <= 0) {
+      return { ok: false, error: 'Wastage weight must be greater than 0 kg.' };
+    }
+
+    const monthKey = input.monthKey?.trim() || dateToMonthKey(input.date);
+    const entry: WastageEntry = {
+      id: this.nextId('wst'),
+      date: input.date,
+      monthKey,
+      clientId: input.clientId,
+      orderId: input.orderId?.trim() || undefined,
+      wastageGrams: grams,
+      status: WastageStatus.PENDING_SOURCE_RATE,
+      sourceSaleRatePerKgPaise: null,
+      deductionAmountPaise: 0,
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.wastageEntries.update((list) => [entry, ...list]);
+    this.showToast(`Logged ${(grams / 1000).toFixed(2)} kg wastage return (pending source rate).`);
+    return { ok: true, data: entry };
+  }
+
+  applySourceWastageRate(input: {
+    wastageId: string;
+    sourceSaleRatePerKgPaise: number;
+    settledDate: string;
+    notes?: string;
+  }): ActionResult<WastageEntry> {
+    const entry = this.wastageEntries().find((w) => w.id === input.wastageId);
+    if (!entry) {
+      return { ok: false, error: 'Wastage entry not found.' };
+    }
+    const ratePaise = Math.trunc(input.sourceSaleRatePerKgPaise);
+    if (ratePaise <= 0) {
+      return { ok: false, error: 'Source sale rate per kg must be greater than ₹0.00.' };
+    }
+
+    const deductionAmountPaise = calculateWastageDeductionPaise(entry.wastageGrams, ratePaise);
+    let updatedEntry: WastageEntry | undefined;
+
+    this.wastageEntries.update((list) =>
+      list.map((w) => {
+        if (w.id !== entry.id) return w;
+        updatedEntry = {
+          ...w,
+          status: WastageStatus.DEDUCTED,
+          sourceSaleRatePerKgPaise: ratePaise,
+          deductionAmountPaise,
+          settledDate: input.settledDate,
+          notes: input.notes?.trim() || w.notes,
+        };
+        return updatedEntry;
+      }),
+    );
+
+    this.showToast('Source sale rate applied & deducted from Net Payable to Source.');
+    return { ok: true, data: updatedEntry };
+  }
+
+  // ---------- Party Management Actions ----------
+
+  saveParty(input: {
+    id?: string;
+    name: string;
+    type: PartyType;
+    phone?: string;
+    location?: string;
+    notes?: string;
+  }): ActionResult<Party> {
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      return { ok: false, error: 'Party name is required.' };
+    }
+
+    if (input.id) {
+      let updated: Party | undefined;
+      this.parties.update((list) =>
+        list.map((p) => {
+          if (p.id !== input.id) return p;
+          updated = {
+            ...p,
+            name: trimmedName,
+            phone: input.phone?.trim() || undefined,
+            location: input.location?.trim() || undefined,
+            notes: input.notes?.trim() || undefined,
+          };
+          return updated;
+        }),
+      );
+      this.showToast(`Updated ${trimmedName}.`);
+      return { ok: true, data: updated };
+    }
+
+    // Enforce Single-Source invariant
+    if (input.type === PartyType.SOURCE && this.sourceParty()) {
+      return {
+        ok: false,
+        error: 'Single-source rule: a Source already exists. Edit the existing Source profile instead.',
+      };
+    }
+
+    const created: Party = {
+      id: this.nextId(input.type === PartyType.SOURCE ? 'src' : 'cli'),
+      name: trimmedName,
+      type: input.type,
+      phone: input.phone?.trim() || undefined,
+      location: input.location?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.parties.update((list) => [...list, created]);
+    this.showToast(`Added ${trimmedName} to ledger.`);
+    return { ok: true, data: created };
+  }
+
+  // ---------- Reset Mock Data ----------
+
+  resetMockData(notify = true): void {
+    const seed = this.buildMockSeed();
+    this.parties.set(seed.parties);
+    this.inventoryEntries.set(seed.inventoryEntries);
+    this.clientOrders.set(seed.clientOrders);
+    this.paymentRecords.set(seed.paymentRecords);
+    this.wastageEntries.set(seed.wastageEntries);
+    this.selectedMonth.set('ALL');
+    this.idCounter = 100;
+    if (notify) {
+      this.showToast('Mock ledger data reset to initial 3-month dataset.', 'info');
+    }
+  }
+
+  private buildMockSeed(): LedgerSeedData {
+    const parties: Party[] = [
+      {
+        id: 'src-1',
+        name: 'Kaveri Agro Mills',
+        type: PartyType.SOURCE,
+        phone: '+91 98450 11220',
+        location: 'Mandya, Karnataka',
+        notes: 'Single wholesale source (25 kg standard bags; wastage credited at salvage rate).',
+        createdAt: '2026-10-01T08:00:00Z',
+      },
+      {
+        id: 'cli-1',
+        name: 'Annapurna Traders',
+        type: PartyType.CLIENT,
+        phone: '+91 98801 44510',
+        location: 'Yeshwanthpur, Bengaluru',
+        notes: 'High-volume distributor, settles via bank transfer.',
+        createdAt: '2026-10-01T08:10:00Z',
+      },
+      {
+        id: 'cli-2',
+        name: 'Sri Lakshmi Stores',
+        type: PartyType.CLIENT,
+        phone: '+91 99002 77321',
+        location: 'Jayanagar, Bengaluru',
+        notes: 'Regular retail buyer.',
+        createdAt: '2026-10-01T08:15:00Z',
+      },
+      {
+        id: 'cli-3',
+        name: 'Metro Fresh Mart',
+        type: PartyType.CLIENT,
+        phone: '+91 97411 60982',
+        location: 'Indiranagar, Bengaluru',
+        notes: 'Prefers full payment on dispatch.',
+        createdAt: '2026-10-01T08:20:00Z',
+      },
+      {
+        id: 'cli-4',
+        name: 'Deccan Super Bazaar',
+        type: PartyType.CLIENT,
+        phone: '+91 96115 33804',
+        location: 'Koramangala, Bengaluru',
+        notes: 'Partial settlement account.',
+        createdAt: '2026-10-01T08:25:00Z',
+      },
+    ];
+
+    // 120 total bags purchased across Oct, Nov, Dec 2026
+    const inventoryEntries: InventoryEntry[] = [
+      {
+        id: 'inv-1',
+        date: '2026-10-05',
+        monthKey: '2026-10',
+        sourceId: 'src-1',
+        bags: 40, // 1,000 kg
+        ratePerKgPaise: 4800, // ₹48.00/kg
+        totalAmountPaise: 4_800_000, // ₹48,000.00
+        paymentMode: PaymentMode.FULL_PAYMENT,
+        paidAmountPaise: 4_800_000,
+        balanceDuePaise: 0,
+        notes: 'October opening batch (Lot #KM-101)',
+        createdAt: '2026-10-05T09:00:00Z',
+      },
+      {
+        id: 'inv-2',
+        date: '2026-11-08',
+        monthKey: '2026-11',
+        sourceId: 'src-1',
+        bags: 50, // 1,250 kg
+        ratePerKgPaise: 5000, // ₹50.00/kg
+        totalAmountPaise: 6_250_000, // ₹62,500.00
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 4_500_000, // ₹35,000 + ₹10,000
+        balanceDuePaise: 1_750_000, // ₹17,500.00
+        notes: 'November replenishment (Lot #KM-114)',
+        createdAt: '2026-11-08T09:30:00Z',
+      },
+      {
+        id: 'inv-3',
+        date: '2026-12-02',
+        monthKey: '2026-12',
+        sourceId: 'src-1',
+        bags: 30, // 750 kg
+        ratePerKgPaise: 5200, // ₹52.00/kg
+        totalAmountPaise: 3_900_000, // ₹39,000.00
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 2_000_000, // ₹20,000.00
+        balanceDuePaise: 1_900_000, // ₹19,000.00
+        notes: 'December winter stock (Lot #KM-121)',
+        createdAt: '2026-12-02T10:00:00Z',
+      },
+    ];
+
+    // 79 total bags ordered -> 41 bags (1,025 kg) remaining on hand
+    const clientOrders: ClientOrder[] = [
+      {
+        id: 'ord-1',
+        date: '2026-10-12',
+        monthKey: '2026-10',
+        clientId: 'cli-1',
+        bags: 18,
+        originalBags: 18,
+        ratePerKgPaise: 5600, // ₹56.00/kg
+        totalAmountPaise: 2_520_000, // ₹25,200.00
+        paymentMode: PaymentMode.FULL_PAYMENT,
+        paidAmountPaise: 2_520_000,
+        balanceDuePaise: 0,
+        overpaymentPaise: 0,
+        notes: 'Full NEFT clearance on delivery',
+        createdAt: '2026-10-12T11:00:00Z',
+      },
+      {
+        id: 'ord-2',
+        date: '2026-10-22',
+        monthKey: '2026-10',
+        clientId: 'cli-2',
+        bags: 12,
+        originalBags: 12,
+        ratePerKgPaise: 5500, // ₹55.00/kg
+        totalAmountPaise: 1_650_000, // ₹16,500.00
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 1_000_000, // ₹10,000.00
+        balanceDuePaise: 650_000, // ₹6,500.00
+        overpaymentPaise: 0,
+        notes: 'Balance scheduled after festive cycle',
+        createdAt: '2026-10-22T14:00:00Z',
+      },
+      {
+        id: 'ord-3',
+        date: '2026-11-11',
+        monthKey: '2026-11',
+        clientId: 'cli-3',
+        bags: 20,
+        originalBags: 20,
+        ratePerKgPaise: 5800, // ₹58.00/kg
+        totalAmountPaise: 2_900_000, // ₹29,000.00
+        paymentMode: PaymentMode.FULL_PAYMENT,
+        paidAmountPaise: 2_900_000,
+        balanceDuePaise: 0,
+        overpaymentPaise: 0,
+        notes: 'Morning dispatch, full UPI settlement',
+        createdAt: '2026-11-11T09:15:00Z',
+      },
+      {
+        id: 'ord-4',
+        date: '2026-11-19',
+        monthKey: '2026-11',
+        clientId: 'cli-4',
+        bags: 15,
+        originalBags: 15,
+        ratePerKgPaise: 5750, // ₹57.50/kg
+        totalAmountPaise: 2_156_250, // ₹21,562.50
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 1_200_000, // ₹12,000.00
+        balanceDuePaise: 956_250, // ₹9,562.50
+        overpaymentPaise: 0,
+        notes: 'Partial advance received',
+        createdAt: '2026-11-19T16:20:00Z',
+      },
+      {
+        id: 'ord-5',
+        date: '2026-12-04',
+        monthKey: '2026-12',
+        clientId: 'cli-1',
+        bags: 10,
+        originalBags: 10,
+        ratePerKgPaise: 6000, // ₹60.00/kg
+        totalAmountPaise: 1_500_000, // ₹15,000.00
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 800_000, // ₹8,000.00
+        balanceDuePaise: 700_000, // ₹7,000.00
+        overpaymentPaise: 0,
+        notes: 'December first slot',
+        createdAt: '2026-12-04T11:45:00Z',
+      },
+      {
+        id: 'ord-6',
+        date: '2026-12-09',
+        monthKey: '2026-12',
+        clientId: 'cli-2',
+        bags: 4, // Ready to test editing down 4 -> 1 bag!
+        originalBags: 4,
+        ratePerKgPaise: 6000, // ₹60.00/kg
+        totalAmountPaise: 600_000, // ₹6,000.00
+        paymentMode: PaymentMode.FULL_PAYMENT,
+        paidAmountPaise: 600_000,
+        balanceDuePaise: 0,
+        overpaymentPaise: 0,
+        notes: '4-bag order (ready to test edit-return down to 1 bag)',
+        createdAt: '2026-12-09T13:10:00Z',
+      },
+    ];
+
+    const paymentRecords: PaymentRecord[] = [
+      {
+        id: 'pay-1',
+        date: '2026-10-05',
+        monthKey: '2026-10',
+        targetType: 'INVENTORY',
+        targetId: 'inv-1',
+        partyId: 'src-1',
+        amountPaise: 4_800_000,
+        notes: 'Full payment for Lot #KM-101',
+        createdAt: '2026-10-05T09:05:00Z',
+      },
+      {
+        id: 'pay-2',
+        date: '2026-11-08',
+        monthKey: '2026-11',
+        targetType: 'INVENTORY',
+        targetId: 'inv-2',
+        partyId: 'src-1',
+        amountPaise: 3_500_000,
+        notes: 'Initial partial transfer for Lot #KM-114',
+        createdAt: '2026-11-08T09:35:00Z',
+      },
+      {
+        id: 'pay-3',
+        date: '2026-11-21',
+        monthKey: '2026-11',
+        targetType: 'INVENTORY',
+        targetId: 'inv-2',
+        partyId: 'src-1',
+        amountPaise: 1_000_000,
+        notes: 'Follow-up installment for Lot #KM-114',
+        createdAt: '2026-11-21T15:00:00Z',
+      },
+      {
+        id: 'pay-4',
+        date: '2026-12-02',
+        monthKey: '2026-12',
+        targetType: 'INVENTORY',
+        targetId: 'inv-3',
+        partyId: 'src-1',
+        amountPaise: 2_000_000,
+        notes: 'Initial partial transfer for Lot #KM-121',
+        createdAt: '2026-12-02T10:05:00Z',
+      },
+      {
+        id: 'pay-5',
+        date: '2026-10-12',
+        monthKey: '2026-10',
+        targetType: 'ORDER',
+        targetId: 'ord-1',
+        partyId: 'cli-1',
+        amountPaise: 2_520_000,
+        notes: 'Full payment',
+        createdAt: '2026-10-12T11:05:00Z',
+      },
+      {
+        id: 'pay-6',
+        date: '2026-10-22',
+        monthKey: '2026-10',
+        targetType: 'ORDER',
+        targetId: 'ord-2',
+        partyId: 'cli-2',
+        amountPaise: 1_000_000,
+        notes: 'Partial cash + UPI',
+        createdAt: '2026-10-22T14:05:00Z',
+      },
+      {
+        id: 'pay-7',
+        date: '2026-11-11',
+        monthKey: '2026-11',
+        targetType: 'ORDER',
+        targetId: 'ord-3',
+        partyId: 'cli-3',
+        amountPaise: 2_900_000,
+        notes: 'Full UPI settlement',
+        createdAt: '2026-11-11T09:20:00Z',
+      },
+      {
+        id: 'pay-8',
+        date: '2026-11-19',
+        monthKey: '2026-11',
+        targetType: 'ORDER',
+        targetId: 'ord-4',
+        partyId: 'cli-4',
+        amountPaise: 1_200_000,
+        notes: 'Initial advance',
+        createdAt: '2026-11-19T16:25:00Z',
+      },
+      {
+        id: 'pay-9',
+        date: '2026-12-04',
+        monthKey: '2026-12',
+        targetType: 'ORDER',
+        targetId: 'ord-5',
+        partyId: 'cli-1',
+        amountPaise: 800_000,
+        notes: 'Initial partial settlement',
+        createdAt: '2026-12-04T11:50:00Z',
+      },
+      {
+        id: 'pay-10',
+        date: '2026-12-09',
+        monthKey: '2026-12',
+        targetType: 'ORDER',
+        targetId: 'ord-6',
+        partyId: 'cli-2',
+        amountPaise: 600_000,
+        notes: 'Full payment for 4-bag order',
+        createdAt: '2026-12-09T13:15:00Z',
+      },
+    ];
+
+    const wastageEntries: WastageEntry[] = [
+      {
+        id: 'wst-1',
+        date: '2026-10-26',
+        monthKey: '2026-10',
+        clientId: 'cli-1',
+        orderId: 'ord-1',
+        wastageGrams: 18_500, // 18.5 kg
+        status: WastageStatus.DEDUCTED,
+        sourceSaleRatePerKgPaise: 2400, // ₹24.00/kg
+        deductionAmountPaise: 44_400, // ₹444.00
+        settledDate: '2026-10-30',
+        notes: 'Transit moisture & torn outer sack spillage returned to source',
+        createdAt: '2026-10-26T15:00:00Z',
+      },
+      {
+        id: 'wst-2',
+        date: '2026-10-28',
+        monthKey: '2026-10',
+        clientId: 'cli-2',
+        orderId: 'ord-2',
+        wastageGrams: 12_000, // 12.0 kg
+        status: WastageStatus.DEDUCTED,
+        sourceSaleRatePerKgPaise: 2200, // ₹22.00/kg
+        deductionAmountPaise: 26_400, // ₹264.00
+        settledDate: '2026-10-30',
+        notes: 'Broken grain sweepings sent back to Kaveri Agro Mills',
+        createdAt: '2026-10-28T17:00:00Z',
+      },
+      {
+        id: 'wst-3',
+        date: '2026-11-24',
+        monthKey: '2026-11',
+        clientId: 'cli-3',
+        orderId: 'ord-3',
+        wastageGrams: 24_250, // 24.25 kg
+        status: WastageStatus.DEDUCTED,
+        sourceSaleRatePerKgPaise: 2500, // ₹25.00/kg
+        deductionAmountPaise: 60_625, // ₹606.25
+        settledDate: '2026-11-29',
+        notes: 'Damaged bottom-pallet stock resold by source',
+        createdAt: '2026-11-24T12:30:00Z',
+      },
+      {
+        id: 'wst-4',
+        date: '2026-11-27',
+        monthKey: '2026-11',
+        clientId: 'cli-4',
+        orderId: 'ord-4',
+        wastageGrams: 15_500, // 15.5 kg
+        status: WastageStatus.PENDING_SOURCE_RATE,
+        sourceSaleRatePerKgPaise: null,
+        deductionAmountPaise: 0,
+        notes: 'Awaiting source salvage sale rate confirmation',
+        createdAt: '2026-11-27T16:10:00Z',
+      },
+      {
+        id: 'wst-5',
+        date: '2026-12-07',
+        monthKey: '2026-12',
+        clientId: 'cli-1',
+        orderId: 'ord-5',
+        wastageGrams: 14_750, // 14.75 kg
+        status: WastageStatus.PENDING_SOURCE_RATE,
+        sourceSaleRatePerKgPaise: null,
+        deductionAmountPaise: 0,
+        notes: 'Spoiled stock collected from Yeshwanthpur godown',
+        createdAt: '2026-12-07T14:20:00Z',
+      },
+      {
+        id: 'wst-6',
+        date: '2026-12-10',
+        monthKey: '2026-12',
+        clientId: 'cli-2',
+        orderId: 'ord-6',
+        wastageGrams: 9_000, // 9.0 kg
+        status: WastageStatus.PENDING_SOURCE_RATE,
+        sourceSaleRatePerKgPaise: null,
+        deductionAmountPaise: 0,
+        notes: 'Returned broken lot pending source rate entry',
+        createdAt: '2026-12-10T11:00:00Z',
+      },
+    ];
+
+    return {
+      parties,
+      inventoryEntries,
+      clientOrders,
+      paymentRecords,
+      wastageEntries,
+    };
+  }
+}

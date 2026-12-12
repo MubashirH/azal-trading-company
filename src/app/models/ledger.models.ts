@@ -1,0 +1,134 @@
+export const PartyType = {
+  SOURCE: 'SOURCE',
+  CLIENT: 'CLIENT',
+} as const;
+export type PartyType = (typeof PartyType)[keyof typeof PartyType];
+
+export const PaymentMode = {
+  FULL_PAYMENT: 'FULL_PAYMENT',
+  PARTIAL_PAYMENT: 'PARTIAL_PAYMENT',
+} as const;
+export type PaymentMode = (typeof PaymentMode)[keyof typeof PaymentMode];
+
+export const WastageStatus = {
+  PENDING_SOURCE_RATE: 'PENDING_SOURCE_RATE',
+  DEDUCTED: 'DEDUCTED',
+} as const;
+export type WastageStatus = (typeof WastageStatus)[keyof typeof WastageStatus];
+
+export type PaymentTargetType = 'INVENTORY' | 'ORDER';
+
+export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'parties';
+
+export interface Party {
+  id: string;
+  name: string;
+  type: PartyType;
+  phone?: string;
+  location?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface InventoryEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  sourceId: string;
+  bags: number; // integer bags (1 bag = 25 kg)
+  ratePerKgPaise: number; // integer paise per kg
+  totalAmountPaise: number; // bags * 25 * ratePerKgPaise
+  paymentMode: PaymentMode;
+  paidAmountPaise: number; // integer paise
+  balanceDuePaise: number; // integer paise
+  notes?: string;
+  createdAt: string;
+}
+
+export interface ClientOrder {
+  id: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  clientId: string;
+  bags: number; // integer bags (1 bag = 25 kg)
+  originalBags: number; // initial bags before any edit-return adjustment
+  ratePerKgPaise: number; // integer paise per kg
+  totalAmountPaise: number; // bags * 25 * ratePerKgPaise
+  paymentMode: PaymentMode;
+  paidAmountPaise: number; // integer paise
+  balanceDuePaise: number; // max(0, totalAmountPaise - paidAmountPaise)
+  overpaymentPaise: number; // max(0, paidAmountPaise - totalAmountPaise)
+  notes?: string;
+  lastEditedAt?: string;
+  createdAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  targetType: PaymentTargetType;
+  targetId: string;
+  partyId: string;
+  amountPaise: number; // integer paise
+  notes?: string;
+  createdAt: string;
+}
+
+export interface WastageEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  clientId: string;
+  orderId?: string;
+  wastageGrams: number; // integer grams (1 kg = 1000 g)
+  status: WastageStatus;
+  sourceSaleRatePerKgPaise: number | null;
+  deductionAmountPaise: number; // integer paise
+  settledDate?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface MonthlyWastageSummary {
+  monthKey: string;
+  entryCount: number;
+  totalGrams: number;
+  pendingGrams: number;
+  deductedGrams: number;
+  totalDeductionPaise: number;
+}
+
+export interface ClientWastageSummary {
+  clientId: string;
+  clientName: string;
+  entryCount: number;
+  totalGrams: number;
+  pendingGrams: number;
+  deductedGrams: number;
+  totalDeductionPaise: number;
+}
+
+export interface PartyLedgerSummary {
+  party: Party;
+  entryCount: number;
+  totalBags: number;
+  totalKg: number;
+  grossAmountPaise: number;
+  paidAmountPaise: number;
+  balanceDuePaise: number;
+  overpaymentCreditPaise: number;
+  wastageGrams: number;
+  wastageDeductionPaise: number;
+  netSourcePayablePaise: number;
+}
+
+export interface BagEditPreview {
+  previousBags: number;
+  newBags: number;
+  bagsDelta: number; // positive when bags returned to stock
+  newTotalAmountPaise: number;
+  paidAmountPaise: number;
+  newBalanceDuePaise: number;
+  overpaymentPaise: number;
+}
