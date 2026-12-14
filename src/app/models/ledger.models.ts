@@ -40,7 +40,13 @@ export const PRODUCT_TYPES: ProductType[] = [
 
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
 
-export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'analytics';
+export type LedgerTab =
+  | 'dashboard'
+  | 'inventory'
+  | 'orders'
+  | 'collection'
+  | 'wastage'
+  | 'analytics';
 
 export interface Party {
   id: string;

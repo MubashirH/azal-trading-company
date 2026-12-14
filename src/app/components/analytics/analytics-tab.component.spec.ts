@@ -6,7 +6,7 @@ import { AppShellComponent } from '../shell/app-shell.component';
 import { AnalyticsTabComponent } from './analytics-tab.component';
 
 describe('AnalyticsTabComponent & Shell navigation replacement', () => {
-  it('replaces Parties with Analytics in AppShellComponent navigation', async () => {
+  it('places Collection in primary nav and Analytics + Wastage under More Options in AppShellComponent', async () => {
     await TestBed.configureTestingModule({
       imports: [AppShellComponent],
     }).compileComponents();
@@ -15,12 +15,23 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
 
-    const navLabels = fixture.componentInstance.navItems.map((i) => i.label);
-    expect(navLabels).toContain('Analytics');
-    expect(navLabels).not.toContain('Parties');
+    const primaryLabels = fixture.componentInstance.navItems.map((i) => i.label);
+    const moreLabels = fixture.componentInstance.moreNavItems.map((i) => i.label);
 
-    ledger.setTab('analytics');
+    expect(primaryLabels).toEqual(['Dashboard', 'Inventory', 'Client Orders', 'Collection']);
+    expect(moreLabels).toEqual(['Analytics', 'Wastage']);
+    expect(primaryLabels).not.toContain('Parties');
+    expect(primaryLabels).not.toContain('Wastage');
+
+    // Open More Options and navigate to Analytics
+    fixture.componentInstance.toggleMoreMenu();
     fixture.detectChanges();
+    expect(fixture.componentInstance.moreMenuOpen()).toBe(true);
+
+    fixture.componentInstance.selectTab('analytics');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.moreMenuOpen()).toBe(false);
+    expect(ledger.activeTab()).toBe('analytics');
     expect(fixture.nativeElement.textContent).toContain('Business Analytics');
     expect(fixture.nativeElement.textContent).toContain('Sales vs Product Types');
   });
@@ -74,5 +85,49 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     comp.openProductOrders(ProductType.BEST_RASI);
     expect(ledger.activeTab()).toBe('orders');
     expect(ledger.orderProductFilter()).toBe(ProductType.BEST_RASI);
+  });
+
+  it('updates Stock Sell-Through by Product when global Month Filter changes', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AnalyticsTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const fixture = TestBed.createComponent(AnalyticsTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+
+    // All Months: 120 purchased, 79 sold, 41 left
+    expect(comp.sellThroughTotals()).toEqual({
+      availableBags: 120,
+      soldBags: 79,
+      remainingBags: 41,
+    });
+
+    // Oct 2026: 40 bought (25 Rasi + 15 Medium), 30 sold (18 Rasi + 12 Medium), 10 closing
+    ledger.setMonthFilter('2026-10');
+    fixture.detectChanges();
+    expect(comp.sellThroughTotals()).toEqual({
+      availableBags: 40,
+      soldBags: 30,
+      remainingBags: 10,
+    });
+    const octRasi = ledger.productSalesAnalytics().find((r) => r.productType === ProductType.RASI)!;
+    expect(octRasi.sellThroughPct).toBe(72);
+    expect(octRasi.stockOnHandBags).toBe(7);
+
+    // Dec 2026: carryover (25) + 30 bought = 55 available, 14 Sanna Medium sold, 41 closing
+    ledger.setMonthFilter('2026-12');
+    fixture.detectChanges();
+    expect(comp.sellThroughTotals()).toEqual({
+      availableBags: 55,
+      soldBags: 14,
+      remainingBags: 41,
+    });
+    const decSanna = ledger
+      .productSalesAnalytics()
+      .find((r) => r.productType === ProductType.SANNA_MEDIUM)!;
+    expect(decSanna.sellThroughPct).toBe(47);
+    expect(decSanna.stockOnHandBags).toBe(16);
   });
 });

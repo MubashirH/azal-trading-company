@@ -148,6 +148,14 @@ export class MockLedgerService {
     return [...list].sort((a, b) => b.date.localeCompare(a.date));
   });
 
+  readonly filteredOrderPayments = computed<PaymentRecord[]>(() => {
+    const month = this.selectedMonth();
+    const list = this.paymentRecords().filter(
+      (p) => p.targetType === 'ORDER' && (month === 'ALL' || p.monthKey === month),
+    );
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  });
+
   // ---------- Global Physical Stock (25 kg Bags) ----------
 
   readonly totalPurchasedBags = computed<number>(() =>
@@ -414,15 +422,18 @@ export class MockLedgerService {
   );
 
   readonly productSalesAnalytics = computed<ProductSalesAnalytics[]>(() => {
+    const selectedMonth = this.selectedMonth();
     const orders = this.filteredClientOrders();
+    const periodInventory = this.filteredInventoryEntries();
     const allInventory = this.inventoryEntries();
+    const allOrders = this.clientOrders();
     const wastages = this.filteredWastageEntries();
-    const stockByProd = this.stockBagsByProduct();
     const totalRevenue = orders.reduce((s, o) => s + o.totalAmountPaise, 0);
 
     return PRODUCT_TYPES.map((productType) => {
       const prodOrders = orders.filter((o) => o.productType === productType);
-      const prodInv = allInventory.filter((i) => i.productType === productType);
+      const prodAllInv = allInventory.filter((i) => i.productType === productType);
+      const prodPeriodInv = periodInventory.filter((i) => i.productType === productType);
       const prodWastage = wastages.filter((w) => w.productType === productType);
 
       const bagsSold = prodOrders.reduce((s, o) => s + o.bags, 0);
@@ -431,20 +442,39 @@ export class MockLedgerService {
       const collectedPaise = prodOrders.reduce((s, o) => s + o.paidAmountPaise, 0);
       const balanceDuePaise = prodOrders.reduce((s, o) => s + o.balanceDuePaise, 0);
 
-      const purchasedBags = prodInv.reduce((s, i) => s + i.bags, 0);
-      const purchasedKg = bagsToKg(purchasedBags);
-      const purchasedCostPaise = prodInv.reduce((s, i) => s + i.totalAmountPaise, 0);
+      // Weighted average buy rate across inventory for accurate unit-cost profit
+      const allPurchasedBags = prodAllInv.reduce((s, i) => s + i.bags, 0);
+      const allPurchasedKg = bagsToKg(allPurchasedBags);
+      const allPurchasedCostPaise = prodAllInv.reduce((s, i) => s + i.totalAmountPaise, 0);
 
       const avgSellingRatePerKgPaise = kgSold > 0 ? Math.round(revenuePaise / kgSold) : 0;
       const avgPurchaseRatePerKgPaise =
-        purchasedKg > 0 ? Math.round(purchasedCostPaise / purchasedKg) : 0;
+        allPurchasedKg > 0 ? Math.round(allPurchasedCostPaise / allPurchasedKg) : 0;
       const profitPaise =
         kgSold > 0 ? revenuePaise - kgSold * avgPurchaseRatePerKgPaise : 0;
 
-      const stockOnHandBags = stockByProd[productType] ?? 0;
-      const allOrderedForProduct = this.orderedBagsByProduct()[productType] ?? 0;
+      // Month-scoped available stock (opening carryover + period purchases) vs period sold
+      let openingBags = 0;
+      if (selectedMonth !== 'ALL') {
+        const priorPurchased = prodAllInv
+          .filter((i) => i.monthKey < selectedMonth)
+          .reduce((s, i) => s + i.bags, 0);
+        const priorOrdered = allOrders
+          .filter((o) => o.productType === productType && o.monthKey < selectedMonth)
+          .reduce((s, o) => s + o.bags, 0);
+        openingBags = Math.max(0, priorPurchased - priorOrdered);
+      }
+
+      const periodPurchasedBags = prodPeriodInv.reduce((s, i) => s + i.bags, 0);
+      const availableBags =
+        selectedMonth === 'ALL' ? allPurchasedBags : openingBags + periodPurchasedBags;
+      const closingStockBags = availableBags - bagsSold;
       const sellThroughPct =
-        purchasedBags > 0 ? Math.min(100, Math.round((allOrderedForProduct / purchasedBags) * 100)) : 0;
+        availableBags > 0
+          ? Math.min(100, Math.round((bagsSold / availableBags) * 100))
+          : bagsSold > 0
+            ? 100
+            : 0;
       const revenueSharePct =
         totalRevenue > 0 ? Math.round((revenuePaise / totalRevenue) * 1000) / 10 : 0;
 
@@ -464,8 +494,8 @@ export class MockLedgerService {
         avgSellingRatePerKgPaise,
         avgPurchaseRatePerKgPaise,
         profitPaise,
-        purchasedBags,
-        stockOnHandBags,
+        purchasedBags: availableBags,
+        stockOnHandBags: closingStockBags,
         sellThroughPct,
         revenueSharePct,
         wastageGrams,
@@ -571,6 +601,18 @@ export class MockLedgerService {
     return this.paymentRecords()
       .filter((p) => p.targetType === targetType && p.targetId === targetId)
       .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  getOrderPaymentsForClient(clientId: string): PaymentRecord[] {
+    return this.paymentRecords()
+      .filter((p) => p.targetType === 'ORDER' && p.partyId === clientId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  getOpenOrdersForClient(clientId: string): ClientOrder[] {
+    return this.clientOrders()
+      .filter((o) => o.clientId === clientId && o.balanceDuePaise > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
   }
 
   setTab(tab: LedgerTab): void {
@@ -1025,6 +1067,80 @@ export class MockLedgerService {
     return { ok: true };
   }
 
+  recordClientCollection(input: {
+    clientId: string;
+    date: string;
+    amountPaise: number;
+    orderId?: string;
+    notes?: string;
+  }): ActionResult {
+    if (input.orderId) {
+      return this.recordOrderPayment({
+        orderId: input.orderId,
+        date: input.date,
+        amountPaise: input.amountPaise,
+        notes: input.notes,
+      });
+    }
+
+    const openOrders = this.getOpenOrdersForClient(input.clientId);
+    const totalDuePaise = openOrders.reduce((sum, o) => sum + o.balanceDuePaise, 0);
+    if (openOrders.length === 0 || totalDuePaise <= 0) {
+      return { ok: false, error: 'This client has no remaining balance due.' };
+    }
+
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Collection amount must be greater than ₹0.00.' };
+    }
+    if (amountPaise > totalDuePaise) {
+      return { ok: false, error: 'Collection amount exceeds total remaining balance due for client.' };
+    }
+
+    let remainingToAllocate = amountPaise;
+    const allocations = new Map<string, number>();
+    const newPayments: PaymentRecord[] = [];
+    const now = new Date().toISOString();
+    const monthKey = dateToMonthKey(input.date);
+
+    for (const order of openOrders) {
+      if (remainingToAllocate <= 0) break;
+      const applied = Math.min(remainingToAllocate, order.balanceDuePaise);
+      allocations.set(order.id, applied);
+      remainingToAllocate -= applied;
+
+      newPayments.push({
+        id: this.nextId('pay'),
+        date: input.date,
+        monthKey,
+        targetType: 'ORDER',
+        targetId: order.id,
+        partyId: input.clientId,
+        amountPaise: applied,
+        notes: input.notes?.trim() || 'Client collection payment',
+        createdAt: now,
+      });
+    }
+
+    this.clientOrders.update((list) =>
+      list.map((o) => {
+        const applied = allocations.get(o.id);
+        if (!applied) return o;
+        const newPaid = o.paidAmountPaise + applied;
+        return {
+          ...o,
+          paidAmountPaise: newPaid,
+          balanceDuePaise: Math.max(0, o.totalAmountPaise - newPaid),
+          overpaymentPaise: Math.max(0, newPaid - o.totalAmountPaise),
+        };
+      }),
+    );
+
+    this.paymentRecords.update((list) => [...newPayments, ...list]);
+    this.showToast(`Recorded collection for ${this.getPartyName(input.clientId)}.`);
+    return { ok: true };
+  }
+
   // ---------- Wastage Return & Source Deduction Actions ----------
 
   addWastageEntry(input: {
@@ -1296,14 +1412,14 @@ export class MockLedgerService {
         date: '2026-11-08',
         monthKey: '2026-11',
         sourceId: 'src-1',
-        productType: ProductType.SANNA_MEDIUM,
+        productType: ProductType.RASI,
         bags: 30, // 750 kg
         ratePerKgPaise: 5000, // ₹50.00/kg
         totalAmountPaise: 3_750_000, // ₹37,500.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
         paidAmountPaise: 2_500_000,
         balanceDuePaise: 1_250_000,
-        notes: 'November Sanna Medium replenishment (Lot #KM-114)',
+        notes: 'November Rasi replenishment (Lot #KM-114)',
         createdAt: '2026-11-08T09:30:00Z',
       },
       {
@@ -1326,14 +1442,14 @@ export class MockLedgerService {
         date: '2026-12-02',
         monthKey: '2026-12',
         sourceId: 'src-1',
-        productType: ProductType.RASI,
+        productType: ProductType.SANNA_MEDIUM,
         bags: 30, // 750 kg
         ratePerKgPaise: 5200, // ₹52.00/kg
         totalAmountPaise: 3_900_000, // ₹39,000.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
         paidAmountPaise: 2_000_000, // ₹20,000.00
         balanceDuePaise: 1_900_000, // ₹19,000.00
-        notes: 'December Rasi winter stock (Lot #KM-121)',
+        notes: 'December Sanna Medium winter stock (Lot #KM-121)',
         createdAt: '2026-12-02T10:00:00Z',
       },
     ];
@@ -1362,7 +1478,7 @@ export class MockLedgerService {
         date: '2026-10-22',
         monthKey: '2026-10',
         clientId: 'cli-2',
-        productType: ProductType.SANNA_MEDIUM,
+        productType: ProductType.MEDIUM,
         bags: 12,
         originalBags: 12,
         ratePerKgPaise: 5500, // ₹55.00/kg
@@ -1413,7 +1529,7 @@ export class MockLedgerService {
         date: '2026-12-04',
         monthKey: '2026-12',
         clientId: 'cli-1',
-        productType: ProductType.MEDIUM,
+        productType: ProductType.SANNA_MEDIUM,
         bags: 10,
         originalBags: 10,
         ratePerKgPaise: 6000, // ₹60.00/kg
@@ -1600,7 +1716,7 @@ export class MockLedgerService {
         date: '2026-10-28',
         monthKey: '2026-10',
         clientId: 'cli-2',
-        productType: ProductType.SANNA_MEDIUM,
+        productType: ProductType.MEDIUM,
         orderId: 'ord-2',
         wastageGrams: 12_000, // 12.0 kg
         status: WastageStatus.DEDUCTED,
@@ -1644,7 +1760,7 @@ export class MockLedgerService {
         date: '2026-12-07',
         monthKey: '2026-12',
         clientId: 'cli-1',
-        productType: ProductType.MEDIUM,
+        productType: ProductType.SANNA_MEDIUM,
         orderId: 'ord-5',
         wastageGrams: 14_750, // 14.75 kg
         status: WastageStatus.PENDING_SOURCE_RATE,

@@ -476,7 +476,7 @@ export class DashboardComponent {
   openTodaysPayments(): void {
     this.ledger.setOrderProductFilter('ALL');
     this.ledger.setOrderDateFilter('');
-    this.ledger.setTab('orders');
+    this.ledger.setTab('collection');
   }
 
   scopeLabel(scope: KpiScope): string {

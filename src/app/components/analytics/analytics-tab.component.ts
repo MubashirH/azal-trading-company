@@ -581,12 +581,17 @@ interface DonutSegment {
               <div>
                 <h2 class="text-sm font-semibold text-slate-900">Stock Sell-Through by Product</h2>
                 <p class="text-xs text-slate-500">
-                  Ordered vs remaining stock across {{ ledger.totalPurchasedBags() }} purchased bags
+                  @if (ledger.selectedMonth() === 'ALL') {
+                    Ordered vs remaining stock across {{ sellThroughTotals().availableBags }} purchased bags
+                  } @else {
+                    {{ formatMonth(ledger.selectedMonth()) }}:
+                    {{ sellThroughTotals().soldBags }}b sold of {{ sellThroughTotals().availableBags }}b available
+                  }
                 </p>
               </div>
             </div>
             <span class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 tabular-nums">
-              {{ ledger.stockOnHandBags() }}b left
+              {{ sellThroughTotals().remainingBags }}b left
             </span>
           </div>
 
@@ -603,7 +608,8 @@ interface DonutSegment {
                     {{ row.productType }}
                   </span>
                   <span class="text-slate-600 tabular-nums">
-                    <strong class="text-slate-900">{{ row.sellThroughPct }}%</strong> sold •
+                    <strong class="text-slate-900">{{ row.sellThroughPct }}%</strong> sold
+                    ({{ row.bagsSold }}b) •
                     <span class="font-medium text-indigo-700">{{ row.stockOnHandBags }}b</span> /
                     {{ row.purchasedBags }}b left
                   </span>
@@ -983,6 +989,15 @@ export class AnalyticsTabComponent {
         collY: chartBottom - collH,
       };
     });
+  });
+
+  readonly sellThroughTotals = computed(() => {
+    const rows = this.ledger.productSalesAnalytics();
+    return {
+      availableBags: rows.reduce((s, r) => s + r.purchasedBags, 0),
+      soldBags: rows.reduce((s, r) => s + r.bagsSold, 0),
+      remainingBags: rows.reduce((s, r) => s + r.stockOnHandBags, 0),
+    };
   });
 
   readonly maxClientRevenuePaise = computed(() =>

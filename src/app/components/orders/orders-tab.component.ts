@@ -11,7 +11,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  CreditCard,
   Edit3,
   LucideAngularModule,
   Package,
@@ -27,8 +26,6 @@ import {
   bagsToKg,
   formatInr,
   getTodayIsoDate,
-  paiseToRupees,
-  rupeesToPaise,
 } from '../../utils/ledger-math.util';
 import { productStyle } from '../../utils/product-style.util';
 import { CreateOrderModalComponent } from './create-order-modal.component';
@@ -329,17 +326,6 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                         Edit Bags
                       </button>
 
-                      @if (order.balanceDuePaise > 0) {
-                        <button
-                          type="button"
-                          (click)="openOrderPaymentModal(order)"
-                          class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
-                        >
-                          <lucide-icon [img]="CreditCardIcon" class="h-3.5 w-3.5 text-emerald-600" />
-                          Pay
-                        </button>
-                      }
-
                       <button
                         type="button"
                         (click)="openDeleteOrderModal(order)"
@@ -505,132 +491,6 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
       </div>
     }
 
-    <!-- Follow-up Order Payment Modal -->
-    @if (payingOrder(); as target) {
-      <div
-        appKeepFocusedVisible
-        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
-      >
-        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
-          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
-            <div>
-              <h3 class="text-base font-semibold text-slate-900">
-                Record Client Payment — {{ ledger.getPartyName(target.clientId) }}
-              </h3>
-              <p class="text-xs text-slate-500">
-                Order {{ target.date }} • {{ target.bags }} bags ({{ bagsToKg(target.bags) }} kg)
-              </p>
-            </div>
-            <button
-              type="button"
-              (click)="closeOrderPaymentModal()"
-              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <lucide-icon [img]="XIcon" class="h-5 w-5" />
-            </button>
-          </div>
-
-          <div class="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center text-xs">
-            <div>
-              <p class="text-slate-500">Order Total</p>
-              <p class="mt-0.5 font-semibold text-slate-900 tabular-nums">
-                {{ formatCurrency(target.totalAmountPaise) }}
-              </p>
-            </div>
-            <div>
-              <p class="text-slate-500">Paid</p>
-              <p class="mt-0.5 font-semibold text-emerald-700 tabular-nums">
-                {{ formatCurrency(target.paidAmountPaise) }}
-              </p>
-            </div>
-            <div>
-              <p class="text-slate-500">Balance Due</p>
-              <p class="mt-0.5 font-bold text-amber-700 tabular-nums">
-                {{ formatCurrency(target.balanceDuePaise) }}
-              </p>
-            </div>
-          </div>
-
-          <form [formGroup]="orderPaymentForm" (ngSubmit)="submitOrderPayment()" class="mt-4 space-y-3">
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Payment Date</label>
-                <input
-                  type="date"
-                  formControlName="date"
-                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">
-                  Amount (₹) — max {{ formatCurrency(target.balanceDuePaise) }}
-                </label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  formControlName="amountRupees"
-                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums"
-                />
-              </div>
-            </div>
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Notes</label>
-              <input
-                type="text"
-                formControlName="notes"
-                placeholder="UPI / NEFT / Cash receipt"
-                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            @if (orderPaymentError()) {
-              <p class="text-xs font-medium text-rose-600">{{ orderPaymentError() }}</p>
-            }
-
-            <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                (click)="closeOrderPaymentModal()"
-                class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                [disabled]="orderPaymentForm.invalid"
-                class="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-45"
-              >
-                Record Payment
-              </button>
-            </div>
-          </form>
-
-          <!-- Payment History -->
-          <div class="mt-5 border-t border-slate-100 pt-3">
-            <h4 class="text-xs font-semibold tracking-wide text-slate-500 uppercase">
-              Payment History
-            </h4>
-            <div class="mt-2 max-h-36 space-y-2 overflow-y-auto">
-              @for (p of ledger.getPaymentsForTarget('ORDER', target.id); track p.id) {
-                <div
-                  class="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
-                >
-                  <div>
-                    <p class="font-medium text-slate-800 tabular-nums">{{ p.date }}</p>
-                    <p class="text-slate-500">{{ p.notes || 'Payment' }}</p>
-                  </div>
-                  <span class="font-semibold text-emerald-700 tabular-nums">
-                    {{ formatCurrency(p.amountPaise) }}
-                  </span>
-                </div>
-              }
-            </div>
-          </div>
-        </div>
-      </div>
-    }
-
     <!-- Delete Order Confirmation Modal -->
     @if (deletingOrder(); as target) {
       <div
@@ -749,7 +609,6 @@ export class OrdersTabComponent {
   readonly ShoppingCartIcon = ShoppingCart;
   readonly getProductStyle = productStyle;
   readonly EditIcon = Edit3;
-  readonly CreditCardIcon = CreditCard;
   readonly AlertTriangleIcon = AlertTriangle;
   readonly CheckCircleIcon = CheckCircle2;
   readonly ClockIcon = Clock;
@@ -763,19 +622,12 @@ export class OrdersTabComponent {
   readonly quantityUnit = signal<'BAGS' | 'KG'>('BAGS');
 
   readonly editError = signal<string | null>(null);
-  readonly orderPaymentError = signal<string | null>(null);
 
   readonly editingOrderId = signal<string | null>(null);
-  readonly payingOrderId = signal<string | null>(null);
   readonly deletingOrderId = signal<string | null>(null);
 
   readonly editingOrder = computed<ClientOrder | null>(() => {
     const id = this.editingOrderId();
-    return id ? this.ledger.clientOrders().find((o) => o.id === id) ?? null : null;
-  });
-
-  readonly payingOrder = computed<ClientOrder | null>(() => {
-    const id = this.payingOrderId();
     return id ? this.ledger.clientOrders().find((o) => o.id === id) ?? null : null;
   });
 
@@ -786,12 +638,6 @@ export class OrdersTabComponent {
 
   readonly editBagsForm = this.fb.group({
     newBags: [1, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
-    notes: [''],
-  });
-
-  readonly orderPaymentForm = this.fb.group({
-    date: [getTodayIsoDate(), Validators.required],
-    amountRupees: [0, [Validators.required, Validators.min(0.01)]],
     notes: [''],
   });
 
@@ -864,41 +710,6 @@ export class OrdersTabComponent {
     }
 
     this.closeEditBagsModal();
-  }
-
-  openOrderPaymentModal(order: ClientOrder): void {
-    this.orderPaymentError.set(null);
-    this.payingOrderId.set(order.id);
-    this.orderPaymentForm.reset({
-      date: getTodayIsoDate(),
-      amountRupees: paiseToRupees(order.balanceDuePaise),
-      notes: '',
-    });
-  }
-
-  closeOrderPaymentModal(): void {
-    this.payingOrderId.set(null);
-  }
-
-  submitOrderPayment(): void {
-    this.orderPaymentError.set(null);
-    const order = this.payingOrder();
-    if (!order || this.orderPaymentForm.invalid) return;
-
-    const v = this.orderPaymentForm.getRawValue();
-    const res = this.ledger.recordOrderPayment({
-      orderId: order.id,
-      date: v.date!,
-      amountPaise: rupeesToPaise(v.amountRupees),
-      notes: v.notes ?? undefined,
-    });
-
-    if (!res.ok) {
-      this.orderPaymentError.set(res.error ?? 'Failed to record payment.');
-      return;
-    }
-
-    this.closeOrderPaymentModal();
   }
 
   openDeleteOrderModal(order: ClientOrder): void {
