@@ -27,6 +27,7 @@ import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   calculateWastageDeductionPaise,
   dateToMonthKey,
+  formatDateShort,
   formatInr,
   formatKg,
   formatMonthKey,
@@ -179,7 +180,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 <option value="">No specific order</option>
                 @for (ord of clientOrdersForSelectedClient(); track ord.id) {
                   <option [value]="ord.id">
-                    {{ ord.date }} — {{ ord.productType }} ({{ ord.bags }} bags)
+                    {{ formatDate(ord.date) }} — {{ ord.productType }} ({{ ord.bags }} bags)
                   </option>
                 }
               </select>
@@ -331,8 +332,8 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 <tr>
                   <th class="px-4 py-3">Date</th>
                   <th class="px-4 py-3">Month</th>
-                  <th class="px-4 py-3">Client</th>
-                  <th class="px-4 py-3">Product</th>
+                  <th class="w-[96px] max-w-[96px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3">Client</th>
+                  <th class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3">Product</th>
                   <th class="px-4 py-3 text-right">Wastage (kg)</th>
                   <th class="px-4 py-3 text-right">Source Rate/kg</th>
                   <th class="px-4 py-3 text-right">Deduction (₹)</th>
@@ -344,7 +345,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 @for (entry of filteredEntries(); track entry.id) {
                   <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                     <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
-                      {{ entry.date }}
+                      {{ formatDate(entry.date) }}
                       @if (entry.notes) {
                         <p class="max-w-[210px] truncate text-xs font-normal text-slate-400">
                           {{ entry.notes }}
@@ -354,16 +355,20 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                     <td class="whitespace-nowrap px-4 py-3 text-slate-600 tabular-nums">
                       {{ formatMonth(entry.monthKey) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                    <td
+                      [title]="ledger.getPartyName(entry.clientId)"
+                      class="w-[96px] max-w-[96px] px-2 py-2.5 text-[11px] leading-tight font-medium whitespace-normal break-words text-slate-900 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:text-sm sm:whitespace-nowrap"
+                    >
                       {{ ledger.getPartyName(entry.clientId) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-3">
+                    <td class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:whitespace-nowrap">
                       <span
-                        class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                        [title]="entry.productType"
+                        class="inline-flex max-w-[84px] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-tight sm:max-w-none sm:px-2.5 sm:text-xs"
                         [ngClass]="getProductStyle(entry.productType).badge"
                       >
-                        <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-3 w-3" />
-                        {{ entry.productType }}
+                        <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-2.5 w-2.5 shrink-0 sm:h-3 sm:w-3" />
+                        <span class="truncate">{{ entry.productType }}</span>
                       </span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
@@ -552,7 +557,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 Apply Source Sale Rate — {{ ledger.getPartyName(target.clientId) }}
               </h3>
               <p class="text-xs text-slate-500">
-                Wastage: {{ formatWeight(target.wastageGrams) }} ({{ target.date }} •
+                Wastage: {{ formatWeight(target.wastageGrams) }} ({{ formatDate(target.date) }} •
                 {{ formatMonth(target.monthKey) }})
               </p>
             </div>
@@ -844,6 +849,10 @@ export class WastageTabComponent {
 
   formatWeight(grams: number): string {
     return formatKg(grams);
+  }
+
+  formatDate(dateStr: string): string {
+    return formatDateShort(dateStr);
   }
 
   formatMonth(monthKey: string): string {

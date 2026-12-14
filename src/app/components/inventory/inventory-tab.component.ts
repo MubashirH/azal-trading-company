@@ -17,6 +17,7 @@ import { InventoryEntry } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
+  formatDateShort,
   formatInr,
   formatMonthKey,
   getTodayIsoDate,
@@ -96,7 +97,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
               <tr>
                 <th class="px-4 py-3">Date</th>
                 <th class="px-4 py-3">Month</th>
-                <th class="px-4 py-3">Product</th>
+                <th class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3">Product</th>
                 <th class="px-4 py-3">Source</th>
                 <th class="px-4 py-3 text-right">Bags</th>
                 <th class="px-4 py-3 text-right">Kg Eqv</th>
@@ -112,7 +113,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
               @for (entry of ledger.filteredInventoryEntries(); track entry.id) {
                 <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                   <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
-                    {{ entry.date }}
+                    {{ formatDate(entry.date) }}
                     @if (entry.notes) {
                       <p class="max-w-[180px] truncate text-xs font-normal text-slate-400">
                         {{ entry.notes }}
@@ -122,13 +123,14 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                   <td class="whitespace-nowrap px-4 py-3 text-slate-600">
                     {{ formatMonth(entry.monthKey) }}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-3">
+                  <td class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:whitespace-nowrap">
                     <span
-                      class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      [title]="entry.productType"
+                      class="inline-flex max-w-[84px] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-tight sm:max-w-none sm:px-2.5 sm:text-xs"
                       [ngClass]="getProductStyle(entry.productType).badge"
                     >
-                      <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-3 w-3" />
-                      {{ entry.productType }}
+                      <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-2.5 w-2.5 shrink-0 sm:h-3 sm:w-3" />
+                      <span class="truncate">{{ entry.productType }}</span>
                     </span>
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-slate-800">
@@ -194,7 +196,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                       <button
                         type="button"
                         (click)="openDeleteModal(entry)"
-                        [attr.aria-label]="'Delete inventory batch from ' + entry.date"
+                        [attr.aria-label]="'Delete inventory batch from ' + formatDate(entry.date)"
                         title="Delete inventory entry"
                         class="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 transition hover:bg-rose-100"
                       >
@@ -229,7 +231,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
-                Source Batch Settlement ({{ target.date }})
+                Source Batch Settlement ({{ formatDate(target.date) }})
               </h3>
               <p class="text-xs text-slate-500">
                 {{ target.bags }} bags ({{ bagsToKg(target.bags) }} kg) @
@@ -334,7 +336,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                   class="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
                 >
                   <div>
-                    <p class="font-medium text-slate-800 tabular-nums">{{ p.date }}</p>
+                    <p class="font-medium text-slate-800 tabular-nums">{{ formatDate(p.date) }}</p>
                     <p class="text-slate-500">{{ p.notes || 'Payment' }}</p>
                   </div>
                   <span class="font-semibold text-emerald-700 tabular-nums">
@@ -389,7 +391,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
             </div>
             <div class="flex items-center justify-between">
               <dt class="text-slate-500">Purchase Date</dt>
-              <dd class="font-medium text-slate-800 tabular-nums">{{ target.date }}</dd>
+              <dd class="font-medium text-slate-800 tabular-nums">{{ formatDate(target.date) }}</dd>
             </div>
             <div class="flex items-center justify-between">
               <dt class="text-slate-500">Quantity</dt>
@@ -545,6 +547,10 @@ export class InventoryTabComponent {
 
   formatCurrency(paise: number): string {
     return formatInr(paise);
+  }
+
+  formatDate(dateStr: string): string {
+    return formatDateShort(dateStr);
   }
 
   formatMonth(monthKey: string): string {

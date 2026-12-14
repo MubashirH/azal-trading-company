@@ -132,12 +132,22 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(headers[0]).toBe('Client');
     expect(headers[1]).toBe('Date');
     expect(headers[2]).toBe('Product');
+    expect(headers[5]).toBe('Total');
+    expect(headers[6]).toBe('Order Total');
     expect(headers).not.toContain('Kg');
-    expect(headers.length).toBe(10);
+    expect(headers.length).toBe(11);
 
     const firstTh = el.querySelector('thead th');
     expect(firstTh?.className).toContain('sticky');
     expect(firstTh?.className).toContain('left-0');
+    expect(firstTh?.className).toContain('w-[96px]');
+
+    const productTh = el.querySelectorAll('thead th')[2];
+    expect(productTh?.className).toContain('w-[92px]');
+
+    // Dates render in D.MM.YY format (e.g., 2026-12-09 -> 9.12.26)
+    expect(el.textContent).toContain('9.12.26');
+    expect(el.textContent).not.toContain('2026-12-09');
 
     // Default unit is Bags; ord-6 has 4 bags = 100 kg
     expect(el.textContent).toContain('4 bags');
@@ -369,5 +379,113 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(createdBestRasi.totalAmountPaise).toBe(525_000);
     expect(createdBestRasi.paidAmountPaise).toBe(87_500);
     expect(createdBestRasi.balanceDuePaise).toBe(437_500);
+  });
+
+  it('groups multi-product orders for same client & date with merged single-row columns and edits bags for all products in one modal', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OrdersTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const initialRasiStock = ledger.getProductStockBags(ProductType.RASI);
+    const initialBestRasiStock = ledger.getProductStockBags(ProductType.BEST_RASI);
+
+    const batchRes = ledger.addClientOrdersBatch({
+      date: '2026-12-14',
+      clientId: 'cli-1',
+      items: [
+        { productType: ProductType.RASI, bags: 2, ratePerKgPaise: 6250 }, // ₹3,125.00
+        { productType: ProductType.BEST_RASI, bags: 3, ratePerKgPaise: 7000 }, // ₹5,250.00
+      ],
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 400_000, // ₹4,000.00
+    });
+    expect(batchRes.ok).toBe(true);
+
+    const fixture = TestBed.createComponent(OrdersTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    const groupTbody = el.querySelector('tbody[data-order-group="cli-1|2026-12-14"]');
+    expect(groupTbody).not.toBeNull();
+
+    const rows = Array.from(groupTbody!.querySelectorAll('tr'));
+    expect(rows.length).toBe(2);
+
+    // Row 1 has all 11 cells with rowspan=2 on Client, Date, Order Total, Paid, Balance, Status, Actions
+    const row1Cells = Array.from(rows[0].querySelectorAll('td'));
+    expect(row1Cells.length).toBe(11);
+    expect(row1Cells[0].getAttribute('rowspan')).toBe('2'); // Client
+    expect(row1Cells[0].textContent).toContain('Annapurna Traders');
+    expect(row1Cells[1].getAttribute('rowspan')).toBe('2'); // Date
+    expect(row1Cells[1].textContent?.trim()).toBe('14.12.26');
+    expect(row1Cells[2].textContent).toContain('Rasi');
+    expect(row1Cells[5].textContent).toContain('₹3,125.00'); // Line Total 1
+    expect(row1Cells[6].getAttribute('rowspan')).toBe('2'); // Accumulated Order Total
+    expect(row1Cells[6].textContent).toContain('₹8,375.00');
+    expect(row1Cells[7].getAttribute('rowspan')).toBe('2'); // Paid
+    expect(row1Cells[7].textContent).toContain('₹4,000.00');
+    expect(row1Cells[8].getAttribute('rowspan')).toBe('2'); // Balance Due
+    expect(row1Cells[8].textContent).toContain('₹4,375.00');
+    expect(row1Cells[9].getAttribute('rowspan')).toBe('2'); // Status
+    expect(row1Cells[9].textContent).toContain('PARTIAL');
+    expect(row1Cells[10].getAttribute('rowspan')).toBe('2'); // Actions
+
+    // Row 2 has only the 4 per-product cells: Product, Bags/Kgs, Rate/kg, Line Total
+    const row2Cells = Array.from(rows[1].querySelectorAll('td'));
+    expect(row2Cells.length).toBe(4);
+    expect(row2Cells[0].textContent).toContain('Best Rasi');
+    expect(row2Cells[1].textContent).toContain('3 bags');
+    expect(row2Cells[2].textContent).toContain('₹70.00');
+    expect(row2Cells[3].textContent).toContain('₹5,250.00');
+
+    // Opening Edit Bags shows bags inputs for BOTH product types in that client order
+    const targetGroup = comp.filteredOrderGroups().find((g) => g.groupKey === 'cli-1|2026-12-14')!;
+    comp.openEditBagsModal(targetGroup);
+    fixture.detectChanges();
+
+    expect(el.querySelectorAll('[data-edit-product-row]').length).toBe(2);
+    expect(el.querySelector('input[aria-label="Rasi new bags"]')).not.toBeNull();
+    expect(el.querySelector('input[aria-label="Best Rasi new bags"]')).not.toBeNull();
+
+    // Reduce Rasi 2 -> 1 bag (₹1,562.50) and Best Rasi 3 -> 2 bags (₹3,500.00); total = ₹5,062.50, paid = ₹4,000 -> due = ₹1,062.50
+    comp.editLineControls[0].controls.newBags.setValue(1);
+    comp.editLineControls[1].controls.newBags.setValue(2);
+    fixture.detectChanges();
+
+    expect(comp.editPreview()?.previousTotalBags).toBe(5);
+    expect(comp.editPreview()?.newTotalBags).toBe(3);
+    expect(comp.editPreview()?.totalBagsDelta).toBe(2);
+    expect(comp.editPreview()?.newGrandTotalPaise).toBe(506_250);
+    expect(comp.editPreview()?.newBalanceDuePaise).toBe(106_250);
+    expect(comp.editPreview()?.overpaymentPaise).toBe(0);
+
+    comp.submitEditBags();
+    fixture.detectChanges();
+
+    expect(comp.editingGroup()).toBeNull();
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock - 1);
+    expect(ledger.getProductStockBags(ProductType.BEST_RASI)).toBe(initialBestRasiStock - 2);
+
+    const updatedGroup = comp.filteredOrderGroups().find((g) => g.groupKey === 'cli-1|2026-12-14')!;
+    expect(updatedGroup.totalBags).toBe(3);
+    expect(updatedGroup.totalAmountPaise).toBe(506_250);
+    expect(updatedGroup.paidAmountPaise).toBe(400_000);
+    expect(updatedGroup.balanceDuePaise).toBe(106_250);
+    expect(updatedGroup.overpaymentPaise).toBe(0);
+
+    // Deleting the grouped order restores all 3 remaining bags back to stock
+    comp.openDeleteOrderModal(updatedGroup);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('14.12.26');
+    expect(el.textContent).toContain('Products (2)');
+
+    comp.confirmDeleteOrder();
+    fixture.detectChanges();
+
+    expect(comp.filteredOrderGroups().find((g) => g.groupKey === 'cli-1|2026-12-14')).toBeUndefined();
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock);
+    expect(ledger.getProductStockBags(ProductType.BEST_RASI)).toBe(initialBestRasiStock);
   });
 });

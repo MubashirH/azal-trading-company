@@ -219,6 +219,23 @@ export function formatMonthKey(monthKey: string): string {
 }
 
 /**
+ * Formats an ISO YYYY-MM-DD date string as D.MM.YY (e.g., "2026-12-09" -> "9.12.26").
+ */
+export function formatDateShort(dateStr: string | null | undefined): string {
+  if (!dateStr) {
+    return '';
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!match) {
+    return dateStr;
+  }
+  const [, yearStr, monthStr, dayStr] = match;
+  const day = Number(dayStr);
+  const shortYear = yearStr.slice(-2);
+  return `${day}.${monthStr}.${shortYear}`;
+}
+
+/**
  * Returns today's local date in YYYY-MM-DD format.
  */
 export function getTodayIsoDate(): string {

@@ -22,6 +22,7 @@ import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visib
 import { ClientSalesAnalytics } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
+  formatDateShort,
   formatInr,
   formatMonthKey,
   getTodayIsoDate,
@@ -247,7 +248,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
               <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
                 <tr>
                   <th
-                    class="sticky left-0 z-20 border-r border-slate-200/80 bg-slate-50 px-4 py-3 whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]"
+                    class="sticky left-0 z-20 w-[96px] min-w-[96px] max-w-[96px] border-r border-slate-200/80 bg-slate-50 px-2 py-2.5 whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] sm:w-auto sm:min-w-0 sm:max-w-none sm:px-4 sm:py-3"
                   >
                     Client
                   </th>
@@ -270,7 +271,8 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                     "
                   >
                     <td
-                      class="sticky left-0 z-10 border-r border-slate-100 px-4 py-3 font-medium whitespace-nowrap text-slate-900 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)] transition-colors"
+                      [title]="row.clientName"
+                      class="sticky left-0 z-10 w-[96px] min-w-[96px] max-w-[96px] border-r border-slate-100 px-2 py-2.5 text-[11px] leading-tight font-medium whitespace-normal break-words text-slate-900 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)] transition-colors sm:w-auto sm:min-w-0 sm:max-w-none sm:px-4 sm:py-3 sm:text-sm sm:whitespace-nowrap"
                       [ngClass]="
                         row.overpaymentPaise > 0
                           ? 'bg-rose-50 group-hover:bg-rose-100/70'
@@ -380,9 +382,12 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                 @for (payment of filteredPaymentRows(); track payment.id) {
                   <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                     <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
-                      {{ payment.date }}
+                      {{ formatDate(payment.date) }}
                     </td>
-                    <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
+                    <td
+                      [title]="ledger.getPartyName(payment.partyId)"
+                      class="w-[96px] max-w-[96px] px-2 py-2.5 text-[11px] leading-tight font-medium whitespace-normal break-words text-slate-900 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:text-sm sm:whitespace-nowrap"
+                    >
                       {{ ledger.getPartyName(payment.partyId) }}
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-600">
@@ -494,7 +499,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                   </option>
                   @for (ord of activeClientOpenOrders(); track ord.id) {
                     <option [value]="ord.id">
-                      {{ ord.date }} • {{ ord.productType }} ({{ ord.bags }}b) — Due
+                      {{ formatDate(ord.date) }} • {{ ord.productType }} ({{ ord.bags }}b) — Due
                       {{ formatCurrency(ord.balanceDuePaise) }}
                     </option>
                   }
@@ -574,7 +579,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                 >
                   <div>
                     <p class="font-medium text-slate-800 tabular-nums">
-                      {{ p.date }} • {{ orderSummaryLabel(p.targetId) }}
+                      {{ formatDate(p.date) }} • {{ orderSummaryLabel(p.targetId) }}
                     </p>
                     <p class="text-slate-500">{{ p.notes || 'Collection payment' }}</p>
                   </div>
@@ -747,7 +752,11 @@ export class CollectionTabComponent {
   orderSummaryLabel(orderId: string): string {
     const ord = this.ledger.clientOrders().find((o) => o.id === orderId);
     if (!ord) return orderId;
-    return `${ord.date} • ${ord.productType} (${ord.bags}b)`;
+    return `${formatDateShort(ord.date)} • ${ord.productType} (${ord.bags}b)`;
+  }
+
+  formatDate(dateStr: string): string {
+    return formatDateShort(dateStr);
   }
 
   formatCurrency(paise: number, showDecimals = true): string {

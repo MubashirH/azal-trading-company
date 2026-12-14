@@ -17,6 +17,7 @@ import { ClientOrder, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
+  formatDateShort,
   formatInr,
   formatMonthKey,
   getTodayIsoDate,
@@ -230,7 +231,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 class="text-sm font-semibold text-slate-900">Action & Status</h2>
-            <span class="text-xs text-slate-500">{{ todayDate }}</span>
+            <span class="text-xs text-slate-500 tabular-nums">{{ formatDate(todayDate) }}</span>
           </div>
 
           <!-- Ordered Bags by Product Type (Beginning of Action & Status) -->
@@ -480,9 +481,13 @@ export class DashboardComponent {
   }
 
   scopeLabel(scope: KpiScope): string {
-    if (scope === 'TODAY') return `Today (${this.todayDate})`;
+    if (scope === 'TODAY') return `Today (${formatDateShort(this.todayDate)})`;
     if (scope === 'MONTH') return formatMonthKey(this.currentMonthKey);
     return 'All-time total';
+  }
+
+  formatDate(dateStr: string): string {
+    return formatDateShort(dateStr);
   }
 
   formatCurrency(paise: number, showDecimals = true): string {

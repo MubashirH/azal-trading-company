@@ -7,6 +7,8 @@ import {
   ExpenseCategory,
   ExpenseCategoryAnalytics,
   ExpenseEntry,
+  GroupBagEditLinePreview,
+  GroupBagEditPreview,
   InventoryEntry,
   LedgerTab,
   MonthlyFinancialTrend,
@@ -29,6 +31,7 @@ import {
   calculateSettlementAmounts,
   calculateWastageDeductionPaise,
   dateToMonthKey,
+  formatDateShort,
   getTodayIsoDate,
 } from '../utils/ledger-math.util';
 
@@ -1063,6 +1066,31 @@ export class MockLedgerService {
     return { ok: true };
   }
 
+  deleteClientOrderGroup(orderIds: string[]): ActionResult {
+    const idSet = new Set(orderIds);
+    const matching = this.clientOrders().filter((o) => idSet.has(o.id));
+    if (matching.length === 0) {
+      return { ok: false, error: 'Client order not found.' };
+    }
+
+    const totalBags = matching.reduce((sum, o) => sum + o.bags, 0);
+    const clientName = this.getPartyName(matching[0].clientId);
+
+    this.clientOrders.update((list) => list.filter((o) => !idSet.has(o.id)));
+    this.paymentRecords.update((list) =>
+      list.filter((p) => !(p.targetType === 'ORDER' && idSet.has(p.targetId))),
+    );
+    this.wastageEntries.update((list) =>
+      list.map((w) => (w.orderId && idSet.has(w.orderId) ? { ...w, orderId: undefined } : w)),
+    );
+
+    this.showToast(
+      `Deleted order for ${clientName} (${totalBags} ${totalBags === 1 ? 'bag' : 'bags'} restored to stock).`,
+      'info',
+    );
+    return { ok: true };
+  }
+
   previewOrderBagEdit(orderId: string, newBagsInput: number): BagEditPreview | null {
     const order = this.clientOrders().find((o) => o.id === orderId);
     if (!order) return null;
@@ -1140,6 +1168,182 @@ export class MockLedgerService {
       );
     } else if (preview.bagsDelta < 0) {
       this.showToast(`Updated order bags (${order.bags} → ${newBags}).`);
+    }
+
+    return { ok: true, data: preview };
+  }
+
+  previewOrderGroupBagEdit(
+    updates: { orderId: string; newBags: number }[],
+  ): GroupBagEditPreview | null {
+    if (updates.length === 0) return null;
+
+    const orderMap = new Map(this.clientOrders().map((o) => [o.id, o]));
+    const lines: GroupBagEditLinePreview[] = [];
+    let totalPaidPaise = 0;
+
+    for (const u of updates) {
+      const order = orderMap.get(u.orderId);
+      if (!order) return null;
+      const newBags = Math.max(0, Math.trunc(u.newBags || 0));
+      const newTotalAmountPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+      totalPaidPaise += order.paidAmountPaise;
+      lines.push({
+        orderId: order.id,
+        productType: order.productType,
+        ratePerKgPaise: order.ratePerKgPaise,
+        previousBags: order.bags,
+        newBags,
+        bagsDelta: order.bags - newBags,
+        newTotalAmountPaise,
+      });
+    }
+
+    const previousTotalBags = lines.reduce((sum, l) => sum + l.previousBags, 0);
+    const newTotalBags = lines.reduce((sum, l) => sum + l.newBags, 0);
+    const newGrandTotalPaise = lines.reduce((sum, l) => sum + l.newTotalAmountPaise, 0);
+    const newBalanceDuePaise = Math.max(0, newGrandTotalPaise - totalPaidPaise);
+    const overpaymentPaise = Math.max(0, totalPaidPaise - newGrandTotalPaise);
+
+    return {
+      lines,
+      previousTotalBags,
+      newTotalBags,
+      totalBagsDelta: previousTotalBags - newTotalBags,
+      newGrandTotalPaise,
+      totalPaidPaise,
+      newBalanceDuePaise,
+      overpaymentPaise,
+    };
+  }
+
+  editClientOrderGroupBags(input: {
+    updates: { orderId: string; newBags: number }[];
+    notes?: string;
+  }): ActionResult<GroupBagEditPreview> {
+    if (input.updates.length === 0) {
+      return { ok: false, error: 'No order lines specified.' };
+    }
+
+    const orderMap = new Map(this.clientOrders().map((o) => [o.id, o]));
+    const resolved: { order: ClientOrder; newBags: number }[] = [];
+
+    for (const u of input.updates) {
+      const order = orderMap.get(u.orderId);
+      if (!order) {
+        return { ok: false, error: 'Order line not found.' };
+      }
+      if (!Number.isFinite(u.newBags) || !Number.isInteger(u.newBags) || u.newBags < 0) {
+        return { ok: false, error: `Invalid bag count for ${order.productType}.` };
+      }
+      resolved.push({ order, newBags: Math.trunc(u.newBags) });
+    }
+
+    const totalNewBags = resolved.reduce((sum, r) => sum + r.newBags, 0);
+    if (totalNewBags < 1) {
+      return { ok: false, error: 'Order must keep at least 1 bag across its products.' };
+    }
+
+    // Validate net additional bags per product against available stock
+    const additionalByProduct = new Map<ProductType, number>();
+    for (const r of resolved) {
+      const delta = r.newBags - r.order.bags;
+      additionalByProduct.set(
+        r.order.productType,
+        (additionalByProduct.get(r.order.productType) ?? 0) + delta,
+      );
+    }
+
+    for (const [pt, additionalNeeded] of additionalByProduct.entries()) {
+      if (additionalNeeded > 0) {
+        const available = this.getProductStockBags(pt);
+        if (additionalNeeded > available) {
+          return {
+            ok: false,
+            error: `Cannot increase ${pt} by ${additionalNeeded} bags; only ${available} bags available in stock.`,
+          };
+        }
+      }
+    }
+
+    const preview = this.previewOrderGroupBagEdit(
+      resolved.map((r) => ({ orderId: r.order.id, newBags: r.newBags })),
+    );
+    if (!preview) {
+      return { ok: false, error: 'Unable to calculate order adjustment.' };
+    }
+
+    const surviving = resolved.filter((r) => r.newBags > 0);
+    const removedIds = new Set(resolved.filter((r) => r.newBags === 0).map((r) => r.order.id));
+    const firstSurvivingId = surviving[0].order.id;
+
+    // Re-allocate total group paid amount sequentially across surviving lines
+    let remainingPaid = preview.totalPaidPaise;
+    const now = new Date().toISOString();
+    const updatedById = new Map<string, ClientOrder>();
+
+    surviving.forEach((item, idx) => {
+      const newTotal = calculateBagTotalPaise(item.newBags, item.order.ratePerKgPaise);
+      let linePaid: number;
+      let lineBalance: number;
+      let lineOverpayment: number;
+
+      if (idx < surviving.length - 1) {
+        linePaid = Math.min(remainingPaid, newTotal);
+        remainingPaid -= linePaid;
+        lineBalance = Math.max(0, newTotal - linePaid);
+        lineOverpayment = 0;
+      } else {
+        linePaid = remainingPaid;
+        remainingPaid = 0;
+        lineBalance = Math.max(0, newTotal - linePaid);
+        lineOverpayment = Math.max(0, linePaid - newTotal);
+      }
+
+      updatedById.set(item.order.id, {
+        ...item.order,
+        bags: item.newBags,
+        totalAmountPaise: newTotal,
+        paidAmountPaise: linePaid,
+        balanceDuePaise: lineBalance,
+        overpaymentPaise: lineOverpayment,
+        notes: input.notes?.trim() || item.order.notes,
+        lastEditedAt: now,
+      });
+    });
+
+    this.clientOrders.update((list) =>
+      list
+        .filter((o) => !removedIds.has(o.id))
+        .map((o) => updatedById.get(o.id) ?? o),
+    );
+
+    if (removedIds.size > 0) {
+      this.paymentRecords.update((list) =>
+        list.map((p) =>
+          p.targetType === 'ORDER' && removedIds.has(p.targetId)
+            ? { ...p, targetId: firstSurvivingId }
+            : p,
+        ),
+      );
+      this.wastageEntries.update((list) =>
+        list.map((w) => (w.orderId && removedIds.has(w.orderId) ? { ...w, orderId: undefined } : w)),
+      );
+    }
+
+    if (preview.totalBagsDelta > 0) {
+      const creditMsg =
+        preview.overpaymentPaise > 0 ? ' Overpayment credit flagged on order.' : '';
+      this.showToast(
+        `Returned ${preview.totalBagsDelta} bag(s) to stock (${preview.previousTotalBags} → ${preview.newTotalBags}).${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
+      );
+    } else if (preview.totalBagsDelta < 0) {
+      this.showToast(
+        `Updated order bags (${preview.previousTotalBags} → ${preview.newTotalBags}).`,
+      );
+    } else {
+      this.showToast('Updated order bag allocation.');
     }
 
     return { ok: true, data: preview };
@@ -1434,7 +1638,7 @@ export class MockLedgerService {
       LABOUR: 'Labour',
       MISCELLANEOUS: 'Miscellaneous',
     };
-    this.showToast(`Added ${labelMap[input.category]} expense for ${date}.`);
+    this.showToast(`Added ${labelMap[input.category]} expense for ${formatDateShort(date)}.`);
     return { ok: true, data: entry };
   }
 

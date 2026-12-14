@@ -164,6 +164,41 @@ export interface BagEditPreview {
   overpaymentPaise: number;
 }
 
+export interface GroupBagEditLinePreview {
+  orderId: string;
+  productType: ProductType;
+  ratePerKgPaise: number;
+  previousBags: number;
+  newBags: number;
+  bagsDelta: number; // positive when bags returned to stock
+  newTotalAmountPaise: number;
+}
+
+export interface GroupBagEditPreview {
+  lines: GroupBagEditLinePreview[];
+  previousTotalBags: number;
+  newTotalBags: number;
+  totalBagsDelta: number;
+  newGrandTotalPaise: number;
+  totalPaidPaise: number;
+  newBalanceDuePaise: number;
+  overpaymentPaise: number;
+}
+
+export interface OrderGroup {
+  groupKey: string; // `${clientId}|${date}`
+  clientId: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  lines: ClientOrder[];
+  totalBags: number;
+  originalTotalBags: number;
+  totalAmountPaise: number;
+  paidAmountPaise: number;
+  balanceDuePaise: number;
+  overpaymentPaise: number;
+}
+
 export interface ExpenseEntry {
   id: string;
   date: string; // YYYY-MM-DD
