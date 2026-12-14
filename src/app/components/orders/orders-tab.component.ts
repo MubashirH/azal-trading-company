@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import { BagEditPreview, ClientOrder } from '../../models/ledger.models';
+import { BagEditPreview, ClientOrder, PRODUCT_TYPES } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
@@ -125,6 +125,7 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
             </div>
 
             <select
+              aria-label="Filter orders by client"
               [ngModel]="clientFilter()"
               (ngModelChange)="clientFilter.set($event)"
               class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
@@ -132,6 +133,18 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
               <option value="ALL">All Clients</option>
               @for (c of ledger.clients(); track c.id) {
                 <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+
+            <select
+              aria-label="Filter orders by product type"
+              [ngModel]="ledger.orderProductFilter()"
+              (ngModelChange)="ledger.setOrderProductFilter($event)"
+              class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+            >
+              <option value="ALL">All Products</option>
+              @for (pt of PRODUCT_TYPES; track pt) {
+                <option [value]="pt">{{ pt }}</option>
               }
             </select>
 
@@ -158,6 +171,7 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                   Client
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">Date</th>
+                <th class="px-4 py-3 whitespace-nowrap">Product</th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
                   <div
                     class="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-[11px] font-semibold normal-case shadow-2xs"
@@ -220,6 +234,11 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
                     {{ order.date }}
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-3">
+                    <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                      {{ order.productType }}
+                    </span>
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">
                     @if (quantityUnit() === 'BAGS') {
@@ -328,7 +347,7 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">
+                  <td colspan="10" class="px-4 py-8 text-center text-sm text-slate-500">
                     No client orders match the active filters.
                   </td>
                 </tr>
@@ -355,7 +374,7 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                 Edit Order Bags — {{ ledger.getPartyName(target.clientId) }}
               </h3>
               <p class="text-xs text-slate-500">
-                Order {{ target.date }} • Current: {{ target.bags }} bags @
+                Order {{ target.date }} • {{ target.productType }} • Current: {{ target.bags }} bags @
                 {{ formatCurrency(target.ratePerKgPaise) }}/kg
               </p>
             </div>
@@ -372,7 +391,7 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">
-                  New Bag Count (min 1, max {{ target.bags + ledger.stockOnHandBags() }})
+                  New Bag Count (min 1, max {{ target.bags + ledger.getProductStockBags(target.productType) }})
                 </label>
                 <input
                   type="number"
@@ -639,6 +658,10 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
               <dd class="font-semibold text-slate-900">{{ ledger.getPartyName(target.clientId) }}</dd>
             </div>
             <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Product Type</dt>
+              <dd class="font-semibold text-slate-900">{{ target.productType }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
               <dt class="text-slate-500">Order Date</dt>
               <dd class="font-medium text-slate-800 tabular-nums">{{ target.date }}</dd>
             </div>
@@ -714,6 +737,7 @@ export class OrdersTabComponent {
   readonly ledger = inject(MockLedgerService);
   private readonly fb = inject(FormBuilder);
 
+  readonly PRODUCT_TYPES = PRODUCT_TYPES;
   readonly ShoppingCartIcon = ShoppingCart;
   readonly EditIcon = Edit3;
   readonly CreditCardIcon = CreditCard;
@@ -775,12 +799,14 @@ export class OrdersTabComponent {
 
   readonly filteredOrders = computed<ClientOrder[]>(() => {
     const client = this.clientFilter();
+    const product = this.ledger.orderProductFilter();
     const status = this.statusFilter();
     const dateFilter = this.ledger.orderDateFilter();
 
     return this.ledger.filteredClientOrders().filter((order) => {
       if (dateFilter && order.date !== dateFilter) return false;
       if (client !== 'ALL' && order.clientId !== client) return false;
+      if (product !== 'ALL' && order.productType !== product) return false;
       if (status === 'OVERPAID' && order.overpaymentPaise <= 0) return false;
       if (status === 'DUE' && order.balanceDuePaise <= 0) return false;
       if (status === 'SETTLED' && (order.balanceDuePaise > 0 || order.overpaymentPaise > 0)) {

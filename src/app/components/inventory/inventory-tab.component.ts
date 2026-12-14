@@ -93,6 +93,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
               <tr>
                 <th class="px-4 py-3">Date</th>
                 <th class="px-4 py-3">Month</th>
+                <th class="px-4 py-3">Product</th>
                 <th class="px-4 py-3">Source</th>
                 <th class="px-4 py-3 text-right">Bags</th>
                 <th class="px-4 py-3 text-right">Kg Eqv</th>
@@ -117,6 +118,11 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-slate-600">
                     {{ formatMonth(entry.monthKey) }}
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-3">
+                    <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                      {{ entry.productType }}
+                    </span>
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-slate-800">
                     {{ ledger.getPartyName(entry.sourceId) }}
@@ -192,7 +198,7 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="11" class="px-4 py-8 text-center text-sm text-slate-500">
+                  <td colspan="12" class="px-4 py-8 text-center text-sm text-slate-500">
                     No inventory entries match the selected month filter.
                   </td>
                 </tr>
@@ -369,6 +375,10 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
             <div class="flex items-center justify-between">
               <dt class="text-slate-500">Source</dt>
               <dd class="font-semibold text-slate-900">{{ ledger.getPartyName(target.sourceId) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Product Type</dt>
+              <dd class="font-semibold text-slate-900">{{ target.productType }}</dd>
             </div>
             <div class="flex items-center justify-between">
               <dt class="text-slate-500">Purchase Date</dt>

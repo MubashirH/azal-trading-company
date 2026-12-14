@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import { PartyType, PaymentMode } from '../../models/ledger.models';
+import { PRODUCT_TYPES, PartyType, PaymentMode, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
@@ -140,8 +140,9 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     );
     expect(headers[0]).toBe('Client');
     expect(headers[1]).toBe('Date');
+    expect(headers[2]).toBe('Product');
     expect(headers).not.toContain('Kg');
-    expect(headers.length).toBe(9);
+    expect(headers.length).toBe(10);
 
     const firstTh = el.querySelector('thead th');
     expect(firstTh?.className).toContain('sticky');
@@ -159,6 +160,14 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     fixture.detectChanges();
 
     expect(el.textContent).toContain('100 kg');
+
+    // Filter orders by Client + Product Type
+    const ledger = TestBed.inject(MockLedgerService);
+    fixture.componentInstance.clientFilter.set('cli-1');
+    ledger.setOrderProductFilter(ProductType.RASI);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.filteredOrders().length).toBe(1);
+    expect(fixture.componentInstance.filteredOrders()[0]?.id).toBe('ord-1');
   });
 
   it('opens delete confirmation modal with order details and deletes order cleanly', async () => {
@@ -258,7 +267,14 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     ledger.closeAddInventoryModal();
     fixture.detectChanges();
 
-    // Action & Status has only Today's Orders, Today's Payments Received, Current Stock
+    // Action & Status starts with product-type ordered bag counts, followed by 3 action cards
+    const productButtons = Array.from(
+      el.querySelectorAll('.sm\\:grid-cols-4 button') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(productButtons.length).toBe(PRODUCT_TYPES.length);
+    expect(productButtons[0]?.textContent).toContain('Rasi');
+    expect(productButtons[0]?.textContent).toContain('38');
+
     const actionButtons = Array.from(
       el.querySelectorAll('.sm\\:grid-cols-3 button') as NodeListOf<HTMLButtonElement>,
     );

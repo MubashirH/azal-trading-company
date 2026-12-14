@@ -209,7 +209,7 @@ export class ExpensesDockComponent implements OnInit {
   readonly ChevronDownIcon = ChevronDown;
 
   readonly todayDate = getTodayIsoDate();
-  readonly isExpanded = signal<boolean>(true);
+  readonly isExpanded = signal<boolean>(false);
   readonly expenseDate = signal<string>(this.todayDate);
 
   readonly petrolAmount = signal<string | number>('');

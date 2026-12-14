@@ -10,7 +10,7 @@ import {
 } from '@angular/forms';
 import { LucideAngularModule, PackagePlus, X } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import { PaymentMode } from '../../models/ledger.models';
+import { PRODUCT_TYPES, PaymentMode, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   BAG_WEIGHT_KG,
@@ -69,6 +69,19 @@ import {
                 />
               </div>
 
+              <!-- Product Type -->
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Product Type</label>
+                <select
+                  formControlName="productType"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                >
+                  @for (pt of PRODUCT_TYPES; track pt) {
+                    <option [value]="pt">{{ pt }}</option>
+                  }
+                </select>
+              </div>
+
               <!-- Bags -->
               <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">
@@ -116,7 +129,7 @@ import {
               </div>
 
               @if (formValue()?.paymentMode === PaymentMode.PARTIAL_PAYMENT) {
-                <div class="sm:col-span-2">
+                <div>
                   <label class="mb-1 block text-xs font-medium text-slate-700">
                     Initial Paid Amount (₹)
                   </label>
@@ -214,6 +227,7 @@ export class AddInventoryModalComponent {
   private readonly fb = inject(FormBuilder);
 
   readonly PaymentMode = PaymentMode;
+  readonly PRODUCT_TYPES = PRODUCT_TYPES;
   readonly BAG_WEIGHT_KG = BAG_WEIGHT_KG;
   readonly PackagePlusIcon = PackagePlus;
   readonly XIcon = X;
@@ -223,6 +237,7 @@ export class AddInventoryModalComponent {
   readonly inventoryForm = this.fb.group(
     {
       date: [getTodayIsoDate(), Validators.required],
+      productType: [ProductType.RASI as ProductType, Validators.required],
       bags: [10, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
       ratePerKgRupees: [52, [Validators.required, Validators.min(0.01)]],
       paymentMode: [PaymentMode.PARTIAL_PAYMENT as PaymentMode, Validators.required],
@@ -278,6 +293,7 @@ export class AddInventoryModalComponent {
     this.formError.set(null);
     this.inventoryForm.reset({
       date: getTodayIsoDate(),
+      productType: ProductType.RASI,
       bags: 10,
       ratePerKgRupees: 52,
       paymentMode: PaymentMode.PARTIAL_PAYMENT,
@@ -318,6 +334,7 @@ export class AddInventoryModalComponent {
     const result = this.ledger.addInventoryEntry({
       date: v.date!,
       sourceId,
+      productType: v.productType!,
       bags: Number(v.bags),
       ratePerKgPaise: rupeesToPaise(v.ratePerKgRupees),
       paymentMode: v.paymentMode!,

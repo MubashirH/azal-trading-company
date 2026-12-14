@@ -11,7 +11,7 @@ import {
   TrendingDown,
   Wallet,
 } from 'lucide-angular';
-import { ClientOrder } from '../../models/ledger.models';
+import { ClientOrder, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
@@ -219,7 +219,29 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
             <span class="text-xs text-slate-500">{{ todayDate }}</span>
           </div>
 
-          <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <!-- Ordered Bags by Product Type (Beginning of Action & Status) -->
+          <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            @for (item of ledger.productOrderSummaries(); track item.productType) {
+              <button
+                type="button"
+                (click)="openProductOrders(item.productType)"
+                class="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
+              >
+                <p class="truncate text-[11px] font-medium text-slate-500 uppercase">
+                  {{ item.productType }}
+                </p>
+                <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+                  {{ item.orderedBags }}
+                  <span class="text-xs font-medium text-slate-500">bags</span>
+                </p>
+                <p class="text-[11px] text-indigo-600 tabular-nums">
+                  Stock: {{ item.stockBags }}b
+                </p>
+              </button>
+            }
+          </div>
+
+          <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <!-- 1. Today's Orders (navigates to Orders with today's date filter applied) -->
             <button
               type="button"
@@ -390,6 +412,7 @@ export class DashboardComponent {
 
   openOrdersFromKpi(): void {
     const scope = this.ordersScope();
+    this.ledger.setOrderProductFilter('ALL');
     if (scope === 'TODAY') {
       this.ledger.setMonthFilter('ALL');
       this.ledger.setOrderDateFilter(this.todayDate);
@@ -403,13 +426,22 @@ export class DashboardComponent {
     this.ledger.setTab('orders');
   }
 
+  openProductOrders(productType: ProductType): void {
+    this.ledger.setMonthFilter('ALL');
+    this.ledger.setOrderDateFilter('');
+    this.ledger.setOrderProductFilter(productType);
+    this.ledger.setTab('orders');
+  }
+
   openTodaysOrders(): void {
     this.ledger.setMonthFilter('ALL');
+    this.ledger.setOrderProductFilter('ALL');
     this.ledger.setOrderDateFilter(this.todayDate);
     this.ledger.setTab('orders');
   }
 
   openTodaysPayments(): void {
+    this.ledger.setOrderProductFilter('ALL');
     this.ledger.setOrderDateFilter('');
     this.ledger.setTab('orders');
   }

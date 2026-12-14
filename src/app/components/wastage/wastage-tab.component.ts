@@ -17,7 +17,12 @@ import {
   X,
 } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import { WastageEntry, WastageStatus } from '../../models/ledger.models';
+import {
+  PRODUCT_TYPES,
+  ProductType,
+  WastageEntry,
+  WastageStatus,
+} from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   calculateWastageDeductionPaise,
@@ -167,13 +172,27 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </label>
               <select
                 formControlName="orderId"
+                (change)="syncProductFromOrder()"
                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               >
                 <option value="">No specific order</option>
                 @for (ord of clientOrdersForSelectedClient(); track ord.id) {
                   <option [value]="ord.id">
-                    {{ ord.date }} — {{ ord.bags }} bags
+                    {{ ord.date }} — {{ ord.productType }} ({{ ord.bags }} bags)
                   </option>
+                }
+              </select>
+            </div>
+
+            <!-- Product Type -->
+            <div>
+              <label class="mb-1 block text-xs font-medium text-slate-700">Product Type</label>
+              <select
+                formControlName="productType"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              >
+                @for (pt of PRODUCT_TYPES; track pt) {
+                  <option [value]="pt">{{ pt }}</option>
                 }
               </select>
             </div>
@@ -279,6 +298,18 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </select>
 
               <select
+                aria-label="Filter wastage by product type"
+                [ngModel]="productFilter()"
+                (ngModelChange)="productFilter.set($event)"
+                class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              >
+                <option value="ALL">All Products</option>
+                @for (pt of PRODUCT_TYPES; track pt) {
+                  <option [value]="pt">{{ pt }}</option>
+                }
+              </select>
+
+              <select
                 [ngModel]="statusFilter()"
                 (ngModelChange)="statusFilter.set($event)"
                 class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
@@ -300,6 +331,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                   <th class="px-4 py-3">Date</th>
                   <th class="px-4 py-3">Month</th>
                   <th class="px-4 py-3">Client</th>
+                  <th class="px-4 py-3">Product</th>
                   <th class="px-4 py-3 text-right">Wastage (kg)</th>
                   <th class="px-4 py-3 text-right">Source Rate/kg</th>
                   <th class="px-4 py-3 text-right">Deduction (₹)</th>
@@ -323,6 +355,11 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900">
                       {{ ledger.getPartyName(entry.clientId) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3">
+                      <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                        {{ entry.productType }}
+                      </span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
                       {{ formatWeight(entry.wastageGrams) }}
@@ -382,7 +419,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="8" class="px-4 py-8 text-center text-sm text-slate-500">
+                    <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">
                       No wastage entries match the active filters.
                     </td>
                   </tr>
@@ -605,6 +642,7 @@ export class WastageTabComponent {
   private readonly fb = inject(FormBuilder);
 
   readonly WastageStatus = WastageStatus;
+  readonly PRODUCT_TYPES = PRODUCT_TYPES;
 
   readonly RecycleIcon = Recycle;
   readonly CalculatorIcon = Calculator;
@@ -615,6 +653,7 @@ export class WastageTabComponent {
 
   readonly activeSubTab = signal<WastageViewTab>('entries');
   readonly clientFilter = signal<string>('ALL');
+  readonly productFilter = signal<string>('ALL');
   readonly statusFilter = signal<WastageStatusFilter>('ALL');
 
   readonly wastageError = signal<string | null>(null);
@@ -631,6 +670,7 @@ export class WastageTabComponent {
     date: ['2026-12-12', Validators.required],
     monthKey: ['2026-12', [Validators.required, Validators.pattern(/^\d{4}-\d{2}$/)]],
     clientId: ['cli-1', Validators.required],
+    productType: [ProductType.RASI as ProductType, Validators.required],
     wastageKg: [10, [Validators.required, Validators.min(0.001)]],
     orderId: [''],
     notes: [''],
@@ -661,10 +701,12 @@ export class WastageTabComponent {
 
   readonly filteredEntries = computed(() => {
     const client = this.clientFilter();
+    const product = this.productFilter();
     const status = this.statusFilter();
 
     return this.ledger.filteredWastageEntries().filter((w) => {
       if (client !== 'ALL' && w.clientId !== client) return false;
+      if (product !== 'ALL' && w.productType !== product) return false;
       if (status !== 'ALL' && w.status !== status) return false;
       return true;
     });
@@ -691,6 +733,15 @@ export class WastageTabComponent {
     }
   }
 
+  syncProductFromOrder(): void {
+    const orderId = this.wastageForm.controls.orderId.value;
+    if (!orderId) return;
+    const ord = this.ledger.clientOrders().find((o) => o.id === orderId);
+    if (ord) {
+      this.wastageForm.controls.productType.setValue(ord.productType);
+    }
+  }
+
   openWastageModal(): void {
     this.wastageError.set(null);
     this.showWastageModal.set(true);
@@ -712,6 +763,7 @@ export class WastageTabComponent {
       date: v.date!,
       monthKey: v.monthKey!,
       clientId: v.clientId!,
+      productType: v.productType!,
       orderId: v.orderId || undefined,
       wastageGrams: kgToGrams(v.wastageKg),
       notes: v.notes || undefined,

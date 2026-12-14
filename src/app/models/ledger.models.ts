@@ -23,6 +23,21 @@ export const ExpenseCategory = {
 } as const;
 export type ExpenseCategory = (typeof ExpenseCategory)[keyof typeof ExpenseCategory];
 
+export const ProductType = {
+  RASI: 'Rasi',
+  ULTA_SANNA: 'Ulta Sanna',
+  MEDIUM: 'Medium',
+  PREMIUM: 'Premium',
+} as const;
+export type ProductType = (typeof ProductType)[keyof typeof ProductType];
+
+export const PRODUCT_TYPES: ProductType[] = [
+  ProductType.RASI,
+  ProductType.ULTA_SANNA,
+  ProductType.MEDIUM,
+  ProductType.PREMIUM,
+];
+
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
 
 export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'parties';
@@ -42,6 +57,7 @@ export interface InventoryEntry {
   date: string; // YYYY-MM-DD
   monthKey: string; // YYYY-MM
   sourceId: string;
+  productType: ProductType;
   bags: number; // integer bags (1 bag = 25 kg)
   ratePerKgPaise: number; // integer paise per kg
   totalAmountPaise: number; // bags * 25 * ratePerKgPaise
@@ -57,6 +73,7 @@ export interface ClientOrder {
   date: string; // YYYY-MM-DD
   monthKey: string; // YYYY-MM
   clientId: string;
+  productType: ProductType;
   bags: number; // integer bags (1 bag = 25 kg)
   originalBags: number; // initial bags before any edit-return adjustment
   ratePerKgPaise: number; // integer paise per kg
@@ -87,6 +104,7 @@ export interface WastageEntry {
   date: string; // YYYY-MM-DD
   monthKey: string; // YYYY-MM
   clientId: string;
+  productType: ProductType;
   orderId?: string;
   wastageGrams: number; // integer grams (1 kg = 1000 g)
   status: WastageStatus;

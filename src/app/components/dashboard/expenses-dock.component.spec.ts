@@ -6,7 +6,7 @@ import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { ExpensesDockComponent } from './expenses-dock.component';
 
 describe('ExpensesDockComponent', () => {
-  it('defaults to today date, saves Petrol/Labour/Misc via + buttons, updates Today & Total totals, and toggles collapse', async () => {
+  it('starts collapsed by default, expands to save Petrol/Labour/Misc via + buttons, and updates Today & Total totals', async () => {
     await TestBed.configureTestingModule({
       imports: [ExpensesDockComponent],
     }).compileComponents();
@@ -20,8 +20,17 @@ describe('ExpensesDockComponent', () => {
     const comp = fixture.componentInstance;
     const el: HTMLElement = fixture.nativeElement;
 
-    // Defaults to today's date & expanded
+    // Defaults to collapsed & today's date
     expect(comp.expenseDate()).toBe(getTodayIsoDate());
+    expect(comp.isExpanded()).toBe(false);
+    expect(el.querySelector('input[aria-label="Petrol expense amount"]')).toBeNull();
+    expect(el.textContent).toContain('Today:');
+    expect(el.textContent).toContain('Total:');
+
+    // Expand form
+    const toggleBtn = el.querySelector('button[aria-label="Toggle expenses form"]') as HTMLButtonElement;
+    toggleBtn.click();
+    fixture.detectChanges();
     expect(comp.isExpanded()).toBe(true);
 
     // Save Petrol for today
@@ -51,12 +60,9 @@ describe('ExpensesDockComponent', () => {
     expect(ledger.totalExpensesPaise()).toBe(initialTotal + 75_050);
 
     // Collapse hides inputs while keeping Today & Total bar visible
-    const toggleBtn = el.querySelector('button[aria-label="Toggle expenses form"]') as HTMLButtonElement;
     toggleBtn.click();
     fixture.detectChanges();
     expect(comp.isExpanded()).toBe(false);
     expect(el.querySelector('input[aria-label="Petrol expense amount"]')).toBeNull();
-    expect(el.textContent).toContain('Today:');
-    expect(el.textContent).toContain('Total:');
   });
 });

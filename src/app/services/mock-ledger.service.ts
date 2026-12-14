@@ -8,11 +8,13 @@ import {
   InventoryEntry,
   LedgerTab,
   MonthlyWastageSummary,
+  PRODUCT_TYPES,
   Party,
   PartyLedgerSummary,
   PartyType,
   PaymentMode,
   PaymentRecord,
+  ProductType,
   WastageEntry,
   WastageStatus,
 } from '../models/ledger.models';
@@ -50,6 +52,7 @@ export class MockLedgerService {
   readonly activeTab = signal<LedgerTab>('dashboard');
   readonly selectedMonth = signal<string>('ALL');
   readonly orderDateFilter = signal<string>('');
+  readonly orderProductFilter = signal<string>('ALL');
   readonly createOrderModalOpen = signal<boolean>(false);
   readonly addInventoryModalOpen = signal<boolean>(false);
   readonly toast = signal<{ text: string; type: 'success' | 'warning' | 'info' } | null>(null);
@@ -146,6 +149,43 @@ export class MockLedgerService {
   );
 
   readonly stockOnHandKg = computed<number>(() => bagsToKg(this.stockOnHandBags()));
+
+  readonly orderedBagsByProduct = computed<Record<ProductType, number>>(() => {
+    const counts: Record<ProductType, number> = {
+      [ProductType.RASI]: 0,
+      [ProductType.ULTA_SANNA]: 0,
+      [ProductType.MEDIUM]: 0,
+      [ProductType.PREMIUM]: 0,
+    };
+    for (const order of this.clientOrders()) {
+      counts[order.productType] = (counts[order.productType] ?? 0) + order.bags;
+    }
+    return counts;
+  });
+
+  readonly stockBagsByProduct = computed<Record<ProductType, number>>(() => {
+    const counts: Record<ProductType, number> = {
+      [ProductType.RASI]: 0,
+      [ProductType.ULTA_SANNA]: 0,
+      [ProductType.MEDIUM]: 0,
+      [ProductType.PREMIUM]: 0,
+    };
+    for (const entry of this.inventoryEntries()) {
+      counts[entry.productType] = (counts[entry.productType] ?? 0) + entry.bags;
+    }
+    for (const order of this.clientOrders()) {
+      counts[order.productType] = (counts[order.productType] ?? 0) - order.bags;
+    }
+    return counts;
+  });
+
+  readonly productOrderSummaries = computed(() =>
+    PRODUCT_TYPES.map((productType) => ({
+      productType,
+      orderedBags: this.orderedBagsByProduct()[productType],
+      stockBags: this.stockBagsByProduct()[productType],
+    })),
+  );
 
   // ---------- Cumulative Source Payable & Deductions ----------
 
@@ -385,8 +425,16 @@ export class MockLedgerService {
     this.addInventoryModalOpen.set(false);
   }
 
+  getProductStockBags(productType: ProductType): number {
+    return this.stockBagsByProduct()[productType] ?? 0;
+  }
+
   setOrderDateFilter(dateStr: string): void {
     this.orderDateFilter.set(dateStr.trim());
+  }
+
+  setOrderProductFilter(productType: string): void {
+    this.orderProductFilter.set(productType);
   }
 
   setMonthFilter(monthKey: string): void {
@@ -416,6 +464,7 @@ export class MockLedgerService {
   addInventoryEntry(input: {
     date: string;
     sourceId: string;
+    productType?: ProductType;
     bags: number;
     ratePerKgPaise: number;
     paymentMode: PaymentMode;
@@ -447,6 +496,7 @@ export class MockLedgerService {
       input.paidAmountPaise,
     );
 
+    const productType = input.productType ?? ProductType.RASI;
     const monthKey = dateToMonthKey(input.date);
     const id = this.nextId('inv');
     const now = new Date().toISOString();
@@ -456,6 +506,7 @@ export class MockLedgerService {
       date: input.date,
       monthKey,
       sourceId: input.sourceId,
+      productType,
       bags,
       ratePerKgPaise: Math.trunc(input.ratePerKgPaise),
       totalAmountPaise,
@@ -486,7 +537,7 @@ export class MockLedgerService {
       this.paymentRecords.update((list) => [payment, ...list]);
     }
 
-    this.showToast(`Added ${bags} bags (${bagsToKg(bags)} kg) to inventory.`);
+    this.showToast(`Added ${bags} bags (${productType}) to inventory.`);
     return { ok: true, data: newEntry };
   }
 
@@ -563,20 +614,23 @@ export class MockLedgerService {
   addClientOrder(input: {
     date: string;
     clientId: string;
+    productType?: ProductType;
     bags: number;
     ratePerKgPaise: number;
     paymentMode: PaymentMode;
     paidAmountPaise: number;
     notes?: string;
   }): ActionResult<ClientOrder> {
+    const productType = input.productType ?? ProductType.RASI;
     const bags = Math.trunc(input.bags);
     if (bags < 1) {
       return { ok: false, error: 'Order bags must be at least 1 integer bag.' };
     }
-    if (bags > this.stockOnHandBags()) {
+    const availableForProduct = this.getProductStockBags(productType);
+    if (bags > availableForProduct) {
       return {
         ok: false,
-        error: `Insufficient stock: requested ${bags} bags, only ${this.stockOnHandBags()} bags on hand.`,
+        error: `Insufficient ${productType} stock: requested ${bags} bags, only ${availableForProduct} bags on hand.`,
       };
     }
     if (input.ratePerKgPaise <= 0) {
@@ -609,6 +663,7 @@ export class MockLedgerService {
       date: input.date,
       monthKey,
       clientId: input.clientId,
+      productType,
       bags,
       originalBags: bags,
       ratePerKgPaise: Math.trunc(input.ratePerKgPaise),
@@ -641,7 +696,7 @@ export class MockLedgerService {
       this.paymentRecords.update((list) => [payment, ...list]);
     }
 
-    this.showToast(`Created order for ${bags} bags (${bagsToKg(bags)} kg).`);
+    this.showToast(`Created ${productType} order for ${bags} bags (${bagsToKg(bags)} kg).`);
     return { ok: true, data: newOrder };
   }
 
@@ -703,10 +758,11 @@ export class MockLedgerService {
     }
 
     const additionalBagsNeeded = newBags - order.bags;
-    if (additionalBagsNeeded > this.stockOnHandBags()) {
+    const availableForProduct = this.getProductStockBags(order.productType);
+    if (additionalBagsNeeded > availableForProduct) {
       return {
         ok: false,
-        error: `Cannot increase order by ${additionalBagsNeeded} bags; only ${this.stockOnHandBags()} bags available in stock.`,
+        error: `Cannot increase ${order.productType} order by ${additionalBagsNeeded} bags; only ${availableForProduct} bags available in stock.`,
       };
     }
 
@@ -807,6 +863,7 @@ export class MockLedgerService {
     date: string;
     monthKey?: string;
     clientId: string;
+    productType?: ProductType;
     orderId?: string;
     wastageGrams: number;
     notes?: string;
@@ -816,12 +873,17 @@ export class MockLedgerService {
       return { ok: false, error: 'Wastage weight must be greater than 0 kg.' };
     }
 
+    const linkedOrder = input.orderId
+      ? this.clientOrders().find((o) => o.id === input.orderId)
+      : undefined;
+    const productType = input.productType ?? linkedOrder?.productType ?? ProductType.RASI;
     const monthKey = input.monthKey?.trim() || dateToMonthKey(input.date);
     const entry: WastageEntry = {
       id: this.nextId('wst'),
       date: input.date,
       monthKey,
       clientId: input.clientId,
+      productType,
       orderId: input.orderId?.trim() || undefined,
       wastageGrams: grams,
       status: WastageStatus.PENDING_SOURCE_RATE,
@@ -973,6 +1035,7 @@ export class MockLedgerService {
     this.expenseEntries.set(seed.expenseEntries);
     this.selectedMonth.set('ALL');
     this.orderDateFilter.set('');
+    this.orderProductFilter.set('ALL');
     this.idCounter = 100;
     if (notify) {
       this.showToast('Mock ledger data reset to initial 3-month dataset.', 'info');
@@ -1028,48 +1091,81 @@ export class MockLedgerService {
       },
     ];
 
-    // 120 total bags purchased across Oct, Nov, Dec 2026
+    // 120 total bags purchased across Oct, Nov, Dec 2026 across all 4 product types
     const inventoryEntries: InventoryEntry[] = [
       {
         id: 'inv-1',
         date: '2026-10-05',
         monthKey: '2026-10',
         sourceId: 'src-1',
-        bags: 40, // 1,000 kg
+        productType: ProductType.RASI,
+        bags: 25, // 625 kg
         ratePerKgPaise: 4800, // ₹48.00/kg
-        totalAmountPaise: 4_800_000, // ₹48,000.00
+        totalAmountPaise: 3_000_000, // ₹30,000.00
         paymentMode: PaymentMode.FULL_PAYMENT,
-        paidAmountPaise: 4_800_000,
+        paidAmountPaise: 3_000_000,
         balanceDuePaise: 0,
-        notes: 'October opening batch (Lot #KM-101)',
+        notes: 'October opening Rasi batch (Lot #KM-101)',
         createdAt: '2026-10-05T09:00:00Z',
+      },
+      {
+        id: 'inv-4',
+        date: '2026-10-14',
+        monthKey: '2026-10',
+        sourceId: 'src-1',
+        productType: ProductType.MEDIUM,
+        bags: 15, // 375 kg
+        ratePerKgPaise: 4800, // ₹48.00/kg
+        totalAmountPaise: 1_800_000, // ₹18,000.00
+        paymentMode: PaymentMode.FULL_PAYMENT,
+        paidAmountPaise: 1_800_000,
+        balanceDuePaise: 0,
+        notes: 'October Medium batch (Lot #KM-105)',
+        createdAt: '2026-10-14T10:00:00Z',
       },
       {
         id: 'inv-2',
         date: '2026-11-08',
         monthKey: '2026-11',
         sourceId: 'src-1',
-        bags: 50, // 1,250 kg
+        productType: ProductType.ULTA_SANNA,
+        bags: 30, // 750 kg
         ratePerKgPaise: 5000, // ₹50.00/kg
-        totalAmountPaise: 6_250_000, // ₹62,500.00
+        totalAmountPaise: 3_750_000, // ₹37,500.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
-        paidAmountPaise: 4_500_000, // ₹35,000 + ₹10,000
-        balanceDuePaise: 1_750_000, // ₹17,500.00
-        notes: 'November replenishment (Lot #KM-114)',
+        paidAmountPaise: 2_500_000,
+        balanceDuePaise: 1_250_000,
+        notes: 'November Ulta Sanna replenishment (Lot #KM-114)',
         createdAt: '2026-11-08T09:30:00Z',
+      },
+      {
+        id: 'inv-5',
+        date: '2026-11-15',
+        monthKey: '2026-11',
+        sourceId: 'src-1',
+        productType: ProductType.PREMIUM,
+        bags: 20, // 500 kg
+        ratePerKgPaise: 5000, // ₹50.00/kg
+        totalAmountPaise: 2_500_000, // ₹25,000.00
+        paymentMode: PaymentMode.PARTIAL_PAYMENT,
+        paidAmountPaise: 2_000_000,
+        balanceDuePaise: 500_000,
+        notes: 'November Premium stock (Lot #KM-118)',
+        createdAt: '2026-11-15T11:00:00Z',
       },
       {
         id: 'inv-3',
         date: '2026-12-02',
         monthKey: '2026-12',
         sourceId: 'src-1',
+        productType: ProductType.RASI,
         bags: 30, // 750 kg
         ratePerKgPaise: 5200, // ₹52.00/kg
         totalAmountPaise: 3_900_000, // ₹39,000.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
         paidAmountPaise: 2_000_000, // ₹20,000.00
         balanceDuePaise: 1_900_000, // ₹19,000.00
-        notes: 'December winter stock (Lot #KM-121)',
+        notes: 'December Rasi winter stock (Lot #KM-121)',
         createdAt: '2026-12-02T10:00:00Z',
       },
     ];
@@ -1081,6 +1177,7 @@ export class MockLedgerService {
         date: '2026-10-12',
         monthKey: '2026-10',
         clientId: 'cli-1',
+        productType: ProductType.RASI,
         bags: 18,
         originalBags: 18,
         ratePerKgPaise: 5600, // ₹56.00/kg
@@ -1097,6 +1194,7 @@ export class MockLedgerService {
         date: '2026-10-22',
         monthKey: '2026-10',
         clientId: 'cli-2',
+        productType: ProductType.ULTA_SANNA,
         bags: 12,
         originalBags: 12,
         ratePerKgPaise: 5500, // ₹55.00/kg
@@ -1113,6 +1211,7 @@ export class MockLedgerService {
         date: '2026-11-11',
         monthKey: '2026-11',
         clientId: 'cli-3',
+        productType: ProductType.RASI,
         bags: 20,
         originalBags: 20,
         ratePerKgPaise: 5800, // ₹58.00/kg
@@ -1129,6 +1228,7 @@ export class MockLedgerService {
         date: '2026-11-19',
         monthKey: '2026-11',
         clientId: 'cli-4',
+        productType: ProductType.PREMIUM,
         bags: 15,
         originalBags: 15,
         ratePerKgPaise: 5750, // ₹57.50/kg
@@ -1145,6 +1245,7 @@ export class MockLedgerService {
         date: '2026-12-04',
         monthKey: '2026-12',
         clientId: 'cli-1',
+        productType: ProductType.MEDIUM,
         bags: 10,
         originalBags: 10,
         ratePerKgPaise: 6000, // ₹60.00/kg
@@ -1161,6 +1262,7 @@ export class MockLedgerService {
         date: '2026-12-09',
         monthKey: '2026-12',
         clientId: 'cli-2',
+        productType: ProductType.ULTA_SANNA,
         bags: 4, // Ready to test editing down 4 -> 1 bag!
         originalBags: 4,
         ratePerKgPaise: 6000, // ₹60.00/kg
@@ -1182,9 +1284,20 @@ export class MockLedgerService {
         targetType: 'INVENTORY',
         targetId: 'inv-1',
         partyId: 'src-1',
-        amountPaise: 4_800_000,
+        amountPaise: 3_000_000,
         notes: 'Full payment for Lot #KM-101',
         createdAt: '2026-10-05T09:05:00Z',
+      },
+      {
+        id: 'pay-11',
+        date: '2026-10-14',
+        monthKey: '2026-10',
+        targetType: 'INVENTORY',
+        targetId: 'inv-4',
+        partyId: 'src-1',
+        amountPaise: 1_800_000,
+        notes: 'Full payment for Lot #KM-105',
+        createdAt: '2026-10-14T10:05:00Z',
       },
       {
         id: 'pay-2',
@@ -1193,7 +1306,7 @@ export class MockLedgerService {
         targetType: 'INVENTORY',
         targetId: 'inv-2',
         partyId: 'src-1',
-        amountPaise: 3_500_000,
+        amountPaise: 1_500_000,
         notes: 'Initial partial transfer for Lot #KM-114',
         createdAt: '2026-11-08T09:35:00Z',
       },
@@ -1207,6 +1320,17 @@ export class MockLedgerService {
         amountPaise: 1_000_000,
         notes: 'Follow-up installment for Lot #KM-114',
         createdAt: '2026-11-21T15:00:00Z',
+      },
+      {
+        id: 'pay-12',
+        date: '2026-11-15',
+        monthKey: '2026-11',
+        targetType: 'INVENTORY',
+        targetId: 'inv-5',
+        partyId: 'src-1',
+        amountPaise: 2_000_000,
+        notes: 'Partial transfer for Lot #KM-118',
+        createdAt: '2026-11-15T11:05:00Z',
       },
       {
         id: 'pay-4',
@@ -1293,6 +1417,7 @@ export class MockLedgerService {
         date: '2026-10-26',
         monthKey: '2026-10',
         clientId: 'cli-1',
+        productType: ProductType.RASI,
         orderId: 'ord-1',
         wastageGrams: 18_500, // 18.5 kg
         status: WastageStatus.DEDUCTED,
@@ -1307,6 +1432,7 @@ export class MockLedgerService {
         date: '2026-10-28',
         monthKey: '2026-10',
         clientId: 'cli-2',
+        productType: ProductType.ULTA_SANNA,
         orderId: 'ord-2',
         wastageGrams: 12_000, // 12.0 kg
         status: WastageStatus.DEDUCTED,
@@ -1321,6 +1447,7 @@ export class MockLedgerService {
         date: '2026-11-24',
         monthKey: '2026-11',
         clientId: 'cli-3',
+        productType: ProductType.RASI,
         orderId: 'ord-3',
         wastageGrams: 24_250, // 24.25 kg
         status: WastageStatus.DEDUCTED,
@@ -1335,6 +1462,7 @@ export class MockLedgerService {
         date: '2026-11-27',
         monthKey: '2026-11',
         clientId: 'cli-4',
+        productType: ProductType.PREMIUM,
         orderId: 'ord-4',
         wastageGrams: 15_500, // 15.5 kg
         status: WastageStatus.PENDING_SOURCE_RATE,
@@ -1348,6 +1476,7 @@ export class MockLedgerService {
         date: '2026-12-07',
         monthKey: '2026-12',
         clientId: 'cli-1',
+        productType: ProductType.MEDIUM,
         orderId: 'ord-5',
         wastageGrams: 14_750, // 14.75 kg
         status: WastageStatus.PENDING_SOURCE_RATE,
@@ -1361,6 +1490,7 @@ export class MockLedgerService {
         date: '2026-12-10',
         monthKey: '2026-12',
         clientId: 'cli-2',
+        productType: ProductType.ULTA_SANNA,
         orderId: 'ord-6',
         wastageGrams: 9_000, // 9.0 kg
         status: WastageStatus.PENDING_SOURCE_RATE,

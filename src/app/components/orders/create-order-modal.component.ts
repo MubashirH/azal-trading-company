@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import { Party, PaymentMode } from '../../models/ledger.models';
+import { PRODUCT_TYPES, Party, PaymentMode, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
@@ -170,10 +170,25 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
                 }
               </div>
 
+              <!-- Product Type -->
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Product Type</label>
+                <select
+                  formControlName="productType"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                >
+                  @for (pt of PRODUCT_TYPES; track pt) {
+                    <option [value]="pt">
+                      {{ pt }} ({{ ledger.getProductStockBags(pt) }} bags)
+                    </option>
+                  }
+                </select>
+              </div>
+
               <!-- Bags -->
               <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">
-                  Bags (max {{ ledger.stockOnHandBags() }})
+                  Bags (max {{ selectedProductStock() }})
                 </label>
                 <input
                   type="number"
@@ -184,7 +199,7 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
                 />
                 @if (orderForm.hasError('exceedsStock')) {
                   <p class="mt-1 text-xs text-rose-600">
-                    Only {{ ledger.stockOnHandBags() }} bags available in stock.
+                    Only {{ selectedProductStock() }} {{ orderFormVal()?.productType }} bags available in stock.
                   </p>
                 }
               </div>
@@ -327,6 +342,7 @@ export class CreateOrderModalComponent {
   private readonly fb = inject(FormBuilder);
 
   readonly PaymentMode = PaymentMode;
+  readonly PRODUCT_TYPES = PRODUCT_TYPES;
   readonly ShoppingCartIcon = ShoppingCart;
   readonly ChevronDownIcon = ChevronDown;
   readonly SearchIcon = Search;
@@ -343,6 +359,7 @@ export class CreateOrderModalComponent {
     {
       date: [getTodayIsoDate(), Validators.required],
       clientId: ['cli-1', Validators.required],
+      productType: [ProductType.RASI as ProductType, Validators.required],
       bags: [4, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
       ratePerKgRupees: [60, [Validators.required, Validators.min(0.01)]],
       paymentMode: [PaymentMode.PARTIAL_PAYMENT as PaymentMode, Validators.required],
@@ -354,6 +371,11 @@ export class CreateOrderModalComponent {
 
   readonly orderFormVal = toSignal(this.orderForm.valueChanges, {
     initialValue: this.orderForm.getRawValue(),
+  });
+
+  readonly selectedProductStock = computed<number>(() => {
+    const pt = this.orderFormVal()?.productType ?? ProductType.RASI;
+    return this.ledger.getProductStockBags(pt);
   });
 
   readonly selectedClient = computed<Party | null>(() => {
@@ -387,7 +409,7 @@ export class CreateOrderModalComponent {
       totalPaise,
       paidPaise: settlement.paidAmountPaise,
       balancePaise: settlement.balanceDuePaise,
-      remainingStock: this.ledger.stockOnHandBags() - bags,
+      remainingStock: this.selectedProductStock() - bags,
     };
   });
 
@@ -407,10 +429,13 @@ export class CreateOrderModalComponent {
     this.orderError.set(null);
     this.clientDropdownOpen.set(false);
     this.clientSearch.set('');
+    const defaultProduct = ProductType.RASI;
+    const stock = Math.max(1, this.ledger.getProductStockBags(defaultProduct));
     this.orderForm.reset({
       date: getTodayIsoDate(),
       clientId: this.ledger.clients()[0]?.id ?? '',
-      bags: Math.min(4, Math.max(1, this.ledger.stockOnHandBags())),
+      productType: defaultProduct,
+      bags: Math.min(4, stock),
       ratePerKgRupees: 60,
       paymentMode: PaymentMode.PARTIAL_PAYMENT,
       paidAmountRupees: 0,
@@ -420,9 +445,10 @@ export class CreateOrderModalComponent {
 
   private validateOrderForm(group: AbstractControl): ValidationErrors | null {
     const bags = Math.max(0, Math.trunc(Number(group.get('bags')?.value) || 0));
+    const pt = (group.get('productType')?.value as ProductType) ?? ProductType.RASI;
     const errors: ValidationErrors = {};
 
-    if (bags > this.ledger.stockOnHandBags()) {
+    if (bags > this.ledger.getProductStockBags(pt)) {
       errors['exceedsStock'] = true;
     }
 
@@ -479,6 +505,7 @@ export class CreateOrderModalComponent {
     const res = this.ledger.addClientOrder({
       date: v.date!,
       clientId: v.clientId!,
+      productType: v.productType!,
       bags: Number(v.bags),
       ratePerKgPaise: rupeesToPaise(v.ratePerKgRupees),
       paymentMode: v.paymentMode!,
