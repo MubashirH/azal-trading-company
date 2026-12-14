@@ -3,6 +3,8 @@ import {
   BagEditPreview,
   ClientOrder,
   ClientWastageSummary,
+  ExpenseCategory,
+  ExpenseEntry,
   InventoryEntry,
   LedgerTab,
   MonthlyWastageSummary,
@@ -21,6 +23,7 @@ import {
   calculateSettlementAmounts,
   calculateWastageDeductionPaise,
   dateToMonthKey,
+  getTodayIsoDate,
 } from '../utils/ledger-math.util';
 
 interface LedgerSeedData {
@@ -29,6 +32,7 @@ interface LedgerSeedData {
   clientOrders: ClientOrder[];
   paymentRecords: PaymentRecord[];
   wastageEntries: WastageEntry[];
+  expenseEntries: ExpenseEntry[];
 }
 
 export interface ActionResult<T = void> {
@@ -45,6 +49,9 @@ export class MockLedgerService {
 
   readonly activeTab = signal<LedgerTab>('dashboard');
   readonly selectedMonth = signal<string>('ALL');
+  readonly orderDateFilter = signal<string>('');
+  readonly createOrderModalOpen = signal<boolean>(false);
+  readonly addInventoryModalOpen = signal<boolean>(false);
   readonly toast = signal<{ text: string; type: 'success' | 'warning' | 'info' } | null>(null);
 
   readonly parties = signal<Party[]>([]);
@@ -52,6 +59,18 @@ export class MockLedgerService {
   readonly clientOrders = signal<ClientOrder[]>([]);
   readonly paymentRecords = signal<PaymentRecord[]>([]);
   readonly wastageEntries = signal<WastageEntry[]>([]);
+  readonly expenseEntries = signal<ExpenseEntry[]>([]);
+
+  readonly totalExpensesPaise = computed<number>(() =>
+    this.expenseEntries().reduce((sum, e) => sum + e.amountPaise, 0),
+  );
+
+  readonly todayExpensesPaise = computed<number>(() => {
+    const today = getTodayIsoDate();
+    return this.expenseEntries()
+      .filter((e) => e.date === today)
+      .reduce((sum, e) => sum + e.amountPaise, 0);
+  });
 
   constructor() {
     this.resetMockData(false);
@@ -350,6 +369,26 @@ export class MockLedgerService {
     this.activeTab.set(tab);
   }
 
+  openCreateOrderModal(): void {
+    this.createOrderModalOpen.set(true);
+  }
+
+  closeCreateOrderModal(): void {
+    this.createOrderModalOpen.set(false);
+  }
+
+  openAddInventoryModal(): void {
+    this.addInventoryModalOpen.set(true);
+  }
+
+  closeAddInventoryModal(): void {
+    this.addInventoryModalOpen.set(false);
+  }
+
+  setOrderDateFilter(dateStr: string): void {
+    this.orderDateFilter.set(dateStr.trim());
+  }
+
   setMonthFilter(monthKey: string): void {
     this.selectedMonth.set(monthKey);
   }
@@ -501,6 +540,24 @@ export class MockLedgerService {
     return { ok: true };
   }
 
+  deleteInventoryEntry(inventoryId: string): ActionResult {
+    const entry = this.inventoryEntries().find((e) => e.id === inventoryId);
+    if (!entry) {
+      return { ok: false, error: 'Inventory entry not found.' };
+    }
+
+    this.inventoryEntries.update((list) => list.filter((e) => e.id !== inventoryId));
+    this.paymentRecords.update((list) =>
+      list.filter((p) => !(p.targetType === 'INVENTORY' && p.targetId === inventoryId)),
+    );
+
+    this.showToast(
+      `Deleted inventory batch (${entry.bags} bags • ${bagsToKg(entry.bags)} kg).`,
+      'info',
+    );
+    return { ok: true };
+  }
+
   // ---------- Client Order Actions ----------
 
   addClientOrder(input: {
@@ -586,6 +643,28 @@ export class MockLedgerService {
 
     this.showToast(`Created order for ${bags} bags (${bagsToKg(bags)} kg).`);
     return { ok: true, data: newOrder };
+  }
+
+  deleteClientOrder(orderId: string): ActionResult {
+    const order = this.clientOrders().find((o) => o.id === orderId);
+    if (!order) {
+      return { ok: false, error: 'Client order not found.' };
+    }
+
+    this.clientOrders.update((list) => list.filter((o) => o.id !== orderId));
+    this.paymentRecords.update((list) =>
+      list.filter((p) => !(p.targetType === 'ORDER' && p.targetId === orderId)),
+    );
+    this.wastageEntries.update((list) =>
+      list.map((w) => (w.orderId === orderId ? { ...w, orderId: undefined } : w)),
+    );
+
+    const clientName = this.getPartyName(order.clientId);
+    this.showToast(
+      `Deleted order for ${clientName} (${order.bags} bags restored to stock).`,
+      'info',
+    );
+    return { ok: true };
   }
 
   previewOrderBagEdit(orderId: string, newBagsInput: number): BagEditPreview | null {
@@ -851,6 +930,37 @@ export class MockLedgerService {
     return { ok: true, data: created };
   }
 
+  // ---------- Expense Actions ----------
+
+  addExpenseEntry(input: {
+    date: string;
+    category: ExpenseCategory;
+    amountPaise: number;
+  }): ActionResult<ExpenseEntry> {
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Expense amount must be greater than ₹0.00.' };
+    }
+    const date = input.date?.trim() || getTodayIsoDate();
+    const entry: ExpenseEntry = {
+      id: this.nextId('exp'),
+      date,
+      monthKey: dateToMonthKey(date),
+      category: input.category,
+      amountPaise,
+      createdAt: new Date().toISOString(),
+    };
+
+    this.expenseEntries.update((list) => [entry, ...list]);
+    const labelMap: Record<ExpenseCategory, string> = {
+      PETROL: 'Petrol',
+      LABOUR: 'Labour',
+      MISCELLANEOUS: 'Miscellaneous',
+    };
+    this.showToast(`Added ${labelMap[input.category]} expense for ${date}.`);
+    return { ok: true, data: entry };
+  }
+
   // ---------- Reset Mock Data ----------
 
   resetMockData(notify = true): void {
@@ -860,7 +970,9 @@ export class MockLedgerService {
     this.clientOrders.set(seed.clientOrders);
     this.paymentRecords.set(seed.paymentRecords);
     this.wastageEntries.set(seed.wastageEntries);
+    this.expenseEntries.set(seed.expenseEntries);
     this.selectedMonth.set('ALL');
+    this.orderDateFilter.set('');
     this.idCounter = 100;
     if (notify) {
       this.showToast('Mock ledger data reset to initial 3-month dataset.', 'info');
@@ -1259,12 +1371,40 @@ export class MockLedgerService {
       },
     ];
 
+    const expenseEntries: ExpenseEntry[] = [
+      {
+        id: 'exp-1',
+        date: '2026-12-08',
+        monthKey: '2026-12',
+        category: ExpenseCategory.PETROL,
+        amountPaise: 120_000, // ₹1,200.00
+        createdAt: '2026-12-08T10:00:00Z',
+      },
+      {
+        id: 'exp-2',
+        date: '2026-12-10',
+        monthKey: '2026-12',
+        category: ExpenseCategory.LABOUR,
+        amountPaise: 85_000, // ₹850.00
+        createdAt: '2026-12-10T17:30:00Z',
+      },
+      {
+        id: 'exp-3',
+        date: '2026-12-12',
+        monthKey: '2026-12',
+        category: ExpenseCategory.MISCELLANEOUS,
+        amountPaise: 35_000, // ₹350.00
+        createdAt: '2026-12-12T14:15:00Z',
+      },
+    ];
+
     return {
       parties,
       inventoryEntries,
       clientOrders,
       paymentRecords,
       wastageEntries,
+      expenseEntries,
     };
   }
 }

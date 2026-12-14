@@ -1,49 +1,58 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import {
-  AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Clock,
   IndianRupee,
   LucideAngularModule,
   Package,
-  Recycle,
-  Scale,
+  ShoppingCart,
   TrendingDown,
   Wallet,
 } from 'lucide-angular';
+import { ClientOrder } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
+  bagsToKg,
   formatInr,
-  formatKg,
   formatMonthKey,
+  getTodayIsoDate,
 } from '../../utils/ledger-math.util';
+import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
+import { CreateOrderModalComponent } from '../orders/create-order-modal.component';
+import { ExpensesDockComponent } from './expenses-dock.component';
+
+type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    LucideAngularModule,
+    CreateOrderModalComponent,
+    AddInventoryModalComponent,
+    ExpensesDockComponent,
+  ],
   template: `
-    <div class="space-y-6">
-      <!-- Page Title & Period Context -->
+    <div class="space-y-6 pb-64 md:pb-44">
+      <!-- Page Title & Quick Modals -->
       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 class="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
             Ledger Overview
           </h1>
           <p class="text-sm text-slate-500">
-            Single-source 25 kg bag stock, client order settlements, and wastage deductions
-            <span class="font-medium text-slate-700">
-              ({{ ledger.selectedMonth() === 'ALL' ? 'All Months' : formatMonth(ledger.selectedMonth()) }})
-            </span>
+            Single-source 25 kg bag stock, client orders, and source settlement summary
           </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 pt-2 sm:pt-0">
           <button
             type="button"
-            (click)="ledger.setTab('inventory')"
+            (click)="ledger.openAddInventoryModal()"
             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
           >
             <lucide-icon [img]="PackageIcon" class="h-3.5 w-3.5 text-indigo-600" />
@@ -51,7 +60,7 @@ import {
           </button>
           <button
             type="button"
-            (click)="ledger.setTab('orders')"
+            (click)="ledger.openCreateOrderModal()"
             class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition hover:bg-slate-800"
           >
             New Order
@@ -60,218 +69,208 @@ import {
         </div>
       </div>
 
-      <!-- KPI Cards Grid -->
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <!-- KPI 1: Stock on Hand -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
-          <div class="flex items-start justify-between">
-            <div>
-              <p class="text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Stock on Hand
+      <!-- 4 KPI Cards (2x2 on mobile, 4-col on desktop) -->
+      <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <!-- KPI 1: Stock (click -> Inventory) -->
+        <div
+          role="button"
+          tabindex="0"
+          (click)="ledger.setTab('inventory')"
+          (keydown.enter)="ledger.setTab('inventory')"
+          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+                Stock
               </p>
-              <p class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
+              <p class="mt-1.5 text-xl font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
                 {{ ledger.stockOnHandBags() }}
-                <span class="text-sm font-medium text-slate-500">bags</span>
+                <span class="text-xs font-medium text-slate-500 sm:text-sm">bags</span>
               </p>
-              <p class="mt-0.5 text-xs font-medium text-indigo-600 tabular-nums">
-                {{ ledger.stockOnHandKg() | number }} kg (25 kg/bag)
+              <p class="mt-0.5 text-[11px] font-medium text-indigo-600 tabular-nums sm:text-xs">
+                {{ ledger.stockOnHandKg() | number }} kg
               </p>
             </div>
-            <div class="rounded-lg bg-indigo-50 p-2.5 text-indigo-600">
+            <div class="hidden rounded-lg bg-indigo-50 p-2 text-indigo-600 sm:block sm:p-2.5">
               <lucide-icon [img]="PackageIcon" class="h-5 w-5" />
             </div>
           </div>
-          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 tabular-nums">
-            <span>In: {{ ledger.totalPurchasedBags() }} bags</span>
-            <span>Out: {{ ledger.totalOrderedBags() }} bags</span>
+          <div
+            class="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
+          >
+            <span>In: {{ ledger.totalPurchasedBags() }}b</span>
+            <span>Out: {{ ledger.totalOrderedBags() }}b</span>
           </div>
         </div>
 
-        <!-- KPI 2: Net Payable to Source (Cumulative) -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
-          <div class="flex items-start justify-between">
-            <div>
-              <p class="text-xs font-medium tracking-wide text-slate-500 uppercase">
+        <!-- KPI 2: Orders (Today / Current Month / Total + Order Receivables, click -> Orders) -->
+        <div
+          role="button"
+          tabindex="0"
+          (click)="openOrdersFromKpi()"
+          (keydown.enter)="openOrdersFromKpi()"
+          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
+        >
+          <div class="flex items-center justify-between gap-1.5">
+            <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+              Orders
+            </p>
+            <select
+              aria-label="Orders KPI scope"
+              [ngModel]="ordersScope()"
+              (ngModelChange)="ordersScope.set($event)"
+              (click)="$event.stopPropagation()"
+              (keydown.enter)="$event.stopPropagation()"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="TODAY">Today</option>
+              <option value="MONTH">This Month</option>
+              <option value="TOTAL">Total</option>
+            </select>
+          </div>
+          <p class="mt-1.5 text-xl font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
+            {{ scopedOrdersSummary().count }}
+            <span class="text-xs font-medium text-slate-500 sm:text-sm">
+              ({{ scopedOrdersSummary().bags }}b)
+            </span>
+          </p>
+          <p class="mt-0.5 text-[11px] text-slate-500 tabular-nums sm:text-xs">
+            {{ scopedOrdersSummary().kg | number }} kg
+          </p>
+          <div
+            class="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
+          >
+            <span class="text-slate-500">Receivable:</span>
+            <span class="font-semibold text-amber-700">
+              {{ formatCurrency(totalOrderReceivablesPaise(), false) }}
+            </span>
+          </div>
+        </div>
+
+        <!-- KPI 3: Sales (Today / Current Month / Total) -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
+          <div class="flex items-center justify-between gap-1.5">
+            <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+              Sales
+            </p>
+            <select
+              aria-label="Sales KPI scope"
+              [ngModel]="salesScope()"
+              (ngModelChange)="salesScope.set($event)"
+              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="TODAY">Today</option>
+              <option value="MONTH">This Month</option>
+              <option value="TOTAL">Total</option>
+            </select>
+          </div>
+          <p class="mt-1.5 text-xl font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
+            {{ formatCurrency(scopedSalesSummary().totalPaise, false) }}
+          </p>
+          <p class="mt-0.5 text-[11px] text-slate-500 sm:text-xs">
+            {{ scopeLabel(salesScope()) }}
+          </p>
+          <div
+            class="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
+          >
+            <span class="text-slate-500">Paid:</span>
+            <span class="font-semibold text-emerald-700">
+              {{ formatCurrency(scopedSalesSummary().paidPaise, false) }}
+            </span>
+          </div>
+        </div>
+
+        <!-- KPI 4: Net Source Payable -->
+        <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
                 Net Source Payable
               </p>
-              <p class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {{ formatCurrency(ledger.netSourcePayablePaise()) }}
+              <p class="mt-1.5 text-xl font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
+                {{ formatCurrency(ledger.netSourcePayablePaise(), false) }}
               </p>
-              <p class="mt-0.5 text-xs text-slate-500">
-                {{ ledger.sourceParty()?.name ?? 'Single Source' }} (All-time)
+              <p class="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs">
+                {{ ledger.sourceParty()?.name ?? 'Single Source' }}
               </p>
             </div>
-            <div class="rounded-lg bg-amber-50 p-2.5 text-amber-600">
+            <div class="hidden rounded-lg bg-amber-50 p-2 text-amber-600 sm:block sm:p-2.5">
               <lucide-icon [img]="WalletIcon" class="h-5 w-5" />
             </div>
           </div>
-          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 tabular-nums">
+          <div
+            class="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
+          >
             <span>Paid: {{ formatCurrency(ledger.directSourcePaymentsPaise(), false) }}</span>
-            <span class="text-emerald-700 font-medium">
-              -{{ formatCurrency(ledger.totalWastageDeductionsPaise(), false) }} waste
+            <span class="font-medium text-emerald-700">
+              -{{ formatCurrency(ledger.totalWastageDeductionsPaise(), false) }}
             </span>
-          </div>
-        </div>
-
-        <!-- KPI 3: Client Order Revenue & Balance Due -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
-          <div class="flex items-start justify-between">
-            <div>
-              <p class="text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Order Receivables
-              </p>
-              <p class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {{ formatCurrency(ledger.periodOrderBalanceDuePaise()) }}
-              </p>
-              <p class="mt-0.5 text-xs text-slate-500 tabular-nums">
-                of {{ formatCurrency(ledger.periodOrderRevenuePaise()) }} ({{ ledger.periodOrderBags() }} bags)
-              </p>
-            </div>
-            <div class="rounded-lg bg-emerald-50 p-2.5 text-emerald-600">
-              <lucide-icon [img]="IndianRupeeIcon" class="h-5 w-5" />
-            </div>
-          </div>
-          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs tabular-nums">
-            <span class="text-slate-500">
-              Collected: {{ formatCurrency(ledger.periodOrderPaidPaise(), false) }}
-            </span>
-            @if (ledger.periodOrderOverpaymentPaise() > 0) {
-              <span class="font-medium text-rose-600">
-                Credit: {{ formatCurrency(ledger.periodOrderOverpaymentPaise(), false) }}
-              </span>
-            } @else {
-              <span class="text-emerald-600 font-medium">No credits</span>
-            }
-          </div>
-        </div>
-
-        <!-- KPI 4: Client Wastage Returns -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
-          <div class="flex items-start justify-between">
-            <div>
-              <p class="text-xs font-medium tracking-wide text-slate-500 uppercase">
-                Wastage Logged
-              </p>
-              <p class="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {{ formatWeight(ledger.periodWastageGrams()) }}
-              </p>
-              <p class="mt-0.5 text-xs text-amber-600 font-medium tabular-nums">
-                Pending rate: {{ formatWeight(ledger.periodPendingWastageGrams()) }}
-              </p>
-            </div>
-            <div class="rounded-lg bg-rose-50 p-2.5 text-rose-600">
-              <lucide-icon [img]="RecycleIcon" class="h-5 w-5" />
-            </div>
-          </div>
-          <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 tabular-nums">
-            <span>Deducted: {{ formatCurrency(ledger.periodWastageDeductionPaise()) }}</span>
-            <button
-              type="button"
-              (click)="ledger.setTab('wastage')"
-              class="font-medium text-indigo-600 hover:underline"
-            >
-              Settle rate →
-            </button>
           </div>
         </div>
       </div>
 
-      <!-- Status Indicators + Source Payable Reconciliation -->
+      <!-- Action & Status (3 items only) + Source Payable Reconciliation -->
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <!-- Quick Status Indicators -->
+        <!-- Action & Status -->
         <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 class="text-sm font-semibold text-slate-900">Action & Status Indicators</h2>
-            <span class="text-xs text-slate-500">Live ledger checks</span>
+            <h2 class="text-sm font-semibold text-slate-900">Action & Status</h2>
+            <span class="text-xs text-slate-500">{{ todayDate }}</span>
           </div>
 
-          <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <!-- Indicator: Pending Wastage Rate -->
+          <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <!-- 1. Today's Orders (navigates to Orders with today's date filter applied) -->
             <button
               type="button"
-              (click)="ledger.setTab('wastage')"
-              class="flex items-start gap-3 rounded-lg border p-3 text-left transition"
-              [ngClass]="
-                pendingWastageCount() > 0
-                  ? 'border-amber-200 bg-amber-50/60 hover:bg-amber-50'
-                  : 'border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50'
-              "
+              (click)="openTodaysOrders()"
+              class="flex items-start gap-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3.5 text-left transition hover:bg-indigo-50"
             >
-              <lucide-icon
-                [img]="pendingWastageCount() > 0 ? ClockIcon : CheckCircleIcon"
-                class="mt-0.5 h-4 w-4 shrink-0"
-                [ngClass]="pendingWastageCount() > 0 ? 'text-amber-600' : 'text-emerald-600'"
-              />
+              <lucide-icon [img]="ShoppingCartIcon" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
               <div class="min-w-0 flex-1">
-                <p class="text-xs font-semibold text-slate-900">
-                  {{ pendingWastageCount() }} Wastage Return(s) Pending Source Rate
+                <p class="text-xs font-semibold text-slate-900">Today's Orders</p>
+                <p class="mt-1 text-base font-bold text-indigo-900 tabular-nums">
+                  {{ todaysOrdersSummary().count }} order(s)
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  {{ formatWeight(allPendingWastageGrams()) }} waiting for source resale rate/kg
+                  {{ todaysOrdersSummary().bags }} bags •
+                  {{ formatCurrency(todaysOrdersSummary().totalPaise, false) }}
                 </p>
               </div>
             </button>
 
-            <!-- Indicator: Order Overpayment Credits -->
+            <!-- 2. Today's Payments Received (navigates to Orders) -->
             <button
               type="button"
-              (click)="ledger.setTab('orders')"
-              class="flex items-start gap-3 rounded-lg border p-3 text-left transition"
-              [ngClass]="
-                overpaidOrdersCount() > 0
-                  ? 'border-rose-200 bg-rose-50/60 hover:bg-rose-50'
-                  : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70'
-              "
+              (click)="openTodaysPayments()"
+              class="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5 text-left transition hover:bg-emerald-50"
             >
-              <lucide-icon
-                [img]="overpaidOrdersCount() > 0 ? AlertTriangleIcon : CheckCircleIcon"
-                class="mt-0.5 h-4 w-4 shrink-0"
-                [ngClass]="overpaidOrdersCount() > 0 ? 'text-rose-600' : 'text-emerald-600'"
-              />
+              <lucide-icon [img]="IndianRupeeIcon" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               <div class="min-w-0 flex-1">
-                <p class="text-xs font-semibold text-slate-900">
-                  {{ overpaidOrdersCount() }} Order Overpayment Credit(s)
+                <p class="text-xs font-semibold text-slate-900">Today's Payments Received</p>
+                <p class="mt-1 text-base font-bold text-emerald-800 tabular-nums">
+                  {{ formatCurrency(todaysPaymentsSummary().totalPaise) }}
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  @if (overpaidOrdersCount() > 0) {
-                    {{ formatCurrency(allOverpaymentPaise()) }} credit from bag edits
-                  } @else {
-                    Edit 4-bag order down to test bag return & credit flag
-                  }
+                  {{ todaysPaymentsSummary().count }} payment(s) today
                 </p>
               </div>
             </button>
 
-            <!-- Indicator: Partial Client Orders -->
-            <button
-              type="button"
-              (click)="ledger.setTab('orders')"
-              class="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-left transition hover:bg-slate-100/70"
-            >
-              <lucide-icon [img]="IndianRupeeIcon" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
-              <div class="min-w-0 flex-1">
-                <p class="text-xs font-semibold text-slate-900">
-                  {{ openOrderBalancesCount() }} Order(s) with Balance Due
-                </p>
-                <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  {{ formatCurrency(allOrderDuePaise()) }} receivable from clients
-                </p>
-              </div>
-            </button>
-
-            <!-- Indicator: Partial Inventory Balances -->
+            <!-- 3. Current Stock (navigates to Inventory) -->
             <button
               type="button"
               (click)="ledger.setTab('inventory')"
-              class="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-left transition hover:bg-slate-100/70"
+              class="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:bg-slate-100/70"
             >
-              <lucide-icon [img]="ScaleIcon" class="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
+              <lucide-icon [img]="CheckCircleIcon" class="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
               <div class="min-w-0 flex-1">
-                <p class="text-xs font-semibold text-slate-900">
-                  {{ openInventoryBalancesCount() }} Inventory Batch(es) Partial
+                <p class="text-xs font-semibold text-slate-900">Current Stock</p>
+                <p class="mt-1 text-base font-bold text-slate-900 tabular-nums">
+                  {{ ledger.stockOnHandBags() }} bags
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  {{ formatCurrency(allInventoryDuePaise()) }} before wastage deduction
+                  {{ ledger.stockOnHandKg() | number }} kg available
                 </p>
               </div>
             </button>
@@ -313,144 +312,11 @@ import {
           </dl>
         </div>
       </div>
-
-      <!-- Summary Tables: Monthly Wastage & Client Wastage -->
-      <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <!-- Monthly Wastage Summary Table -->
-        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-          <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 sm:px-5">
-            <div>
-              <h2 class="text-sm font-semibold text-slate-900">Monthly Wastage Summary</h2>
-              <p class="text-xs text-slate-500">Grouped by month (YYYY-MM)</p>
-            </div>
-            <button
-              type="button"
-              (click)="ledger.setTab('wastage')"
-              class="text-xs font-medium text-indigo-600 hover:underline"
-            >
-              Open Wastage →
-            </button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
-              <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
-                <tr>
-                  <th class="px-4 py-2.5">Month</th>
-                  <th class="px-4 py-2.5 text-right">Entries</th>
-                  <th class="px-4 py-2.5 text-right">Total</th>
-                  <th class="px-4 py-2.5 text-right">Pending</th>
-                  <th class="px-4 py-2.5 text-right">Deduction</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 bg-white">
-                @for (row of ledger.monthlyWastageSummaries(); track row.monthKey) {
-                  <tr
-                    class="cursor-pointer transition hover:bg-slate-50"
-                    (click)="ledger.setMonthFilter(row.monthKey)"
-                  >
-                    <td class="px-4 py-2.5 font-medium text-slate-900">
-                      {{ formatMonth(row.monthKey) }}
-                      <span class="ml-1 text-xs text-slate-400">({{ row.monthKey }})</span>
-                    </td>
-                    <td class="px-4 py-2.5 text-right text-slate-600 tabular-nums">
-                      {{ row.entryCount }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right font-medium text-slate-900 tabular-nums">
-                      {{ formatWeight(row.totalGrams) }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right tabular-nums">
-                      <span
-                        [ngClass]="
-                          row.pendingGrams > 0 ? 'font-medium text-amber-600' : 'text-slate-400'
-                        "
-                      >
-                        {{ formatWeight(row.pendingGrams) }}
-                      </span>
-                    </td>
-                    <td class="px-4 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">
-                      {{ formatCurrency(row.totalDeductionPaise) }}
-                    </td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="5" class="px-4 py-6 text-center text-sm text-slate-500">
-                      No wastage entries logged yet.
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Client Wastage Summary Table -->
-        <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-          <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 sm:px-5">
-            <div>
-              <h2 class="text-sm font-semibold text-slate-900">Client Wastage Summary</h2>
-              <p class="text-xs text-slate-500">
-                Filtered by {{ ledger.selectedMonth() === 'ALL' ? 'All Months' : formatMonth(ledger.selectedMonth()) }}
-              </p>
-            </div>
-            <button
-              type="button"
-              (click)="ledger.setTab('parties')"
-              class="text-xs font-medium text-indigo-600 hover:underline"
-            >
-              View Parties →
-            </button>
-          </div>
-
-          <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
-              <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
-                <tr>
-                  <th class="px-4 py-2.5">Client</th>
-                  <th class="px-4 py-2.5 text-right">Entries</th>
-                  <th class="px-4 py-2.5 text-right">Total</th>
-                  <th class="px-4 py-2.5 text-right">Pending</th>
-                  <th class="px-4 py-2.5 text-right">Deduction</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100 bg-white">
-                @for (row of ledger.clientWastageSummaries(); track row.clientId) {
-                  <tr class="transition hover:bg-slate-50">
-                    <td class="px-4 py-2.5 font-medium text-slate-900">
-                      {{ row.clientName }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right text-slate-600 tabular-nums">
-                      {{ row.entryCount }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right font-medium text-slate-900 tabular-nums">
-                      {{ formatWeight(row.totalGrams) }}
-                    </td>
-                    <td class="px-4 py-2.5 text-right tabular-nums">
-                      <span
-                        [ngClass]="
-                          row.pendingGrams > 0 ? 'font-medium text-amber-600' : 'text-slate-400'
-                        "
-                      >
-                        {{ formatWeight(row.pendingGrams) }}
-                      </span>
-                    </td>
-                    <td class="px-4 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">
-                      {{ formatCurrency(row.totalDeductionPaise) }}
-                    </td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="5" class="px-4 py-6 text-center text-sm text-slate-500">
-                      No client wastage records found.
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
     </div>
+
+    <app-create-order-modal />
+    <app-add-inventory-modal />
+    <app-expenses-dock />
   `,
 })
 export class DashboardComponent {
@@ -459,59 +325,102 @@ export class DashboardComponent {
   readonly PackageIcon = Package;
   readonly WalletIcon = Wallet;
   readonly IndianRupeeIcon = IndianRupee;
-  readonly RecycleIcon = Recycle;
-  readonly ClockIcon = Clock;
+  readonly ShoppingCartIcon = ShoppingCart;
   readonly CheckCircleIcon = CheckCircle2;
-  readonly AlertTriangleIcon = AlertTriangle;
-  readonly ScaleIcon = Scale;
   readonly TrendingDownIcon = TrendingDown;
   readonly ArrowRightIcon = ArrowRight;
 
-  readonly pendingWastageCount = computed(
-    () =>
-      this.ledger.wastageEntries().filter((w) => w.status === 'PENDING_SOURCE_RATE').length,
-  );
+  readonly todayDate = getTodayIsoDate();
+  readonly currentMonthKey = this.todayDate.slice(0, 7);
 
-  readonly allPendingWastageGrams = computed(() =>
-    this.ledger
-      .wastageEntries()
-      .filter((w) => w.status === 'PENDING_SOURCE_RATE')
-      .reduce((sum, w) => sum + w.wastageGrams, 0),
-  );
+  readonly ordersScope = signal<KpiScope>('TODAY');
+  readonly salesScope = signal<KpiScope>('TODAY');
 
-  readonly overpaidOrdersCount = computed(
-    () => this.ledger.clientOrders().filter((o) => o.overpaymentPaise > 0).length,
-  );
-
-  readonly allOverpaymentPaise = computed(() =>
-    this.ledger.clientOrders().reduce((sum, o) => sum + o.overpaymentPaise, 0),
-  );
-
-  readonly openOrderBalancesCount = computed(
-    () => this.ledger.clientOrders().filter((o) => o.balanceDuePaise > 0).length,
-  );
-
-  readonly allOrderDuePaise = computed(() =>
+  readonly totalOrderReceivablesPaise = computed(() =>
     this.ledger.clientOrders().reduce((sum, o) => sum + o.balanceDuePaise, 0),
   );
 
-  readonly openInventoryBalancesCount = computed(
-    () => this.ledger.inventoryEntries().filter((e) => e.balanceDuePaise > 0).length,
-  );
+  readonly scopedOrdersSummary = computed(() => {
+    const orders = this.filterOrdersByScope(this.ordersScope());
+    const bags = orders.reduce((sum, o) => sum + o.bags, 0);
+    return {
+      count: orders.length,
+      bags,
+      kg: bagsToKg(bags),
+    };
+  });
 
-  readonly allInventoryDuePaise = computed(() =>
-    this.ledger.inventoryEntries().reduce((sum, e) => sum + e.balanceDuePaise, 0),
-  );
+  readonly scopedSalesSummary = computed(() => {
+    const orders = this.filterOrdersByScope(this.salesScope());
+    return {
+      totalPaise: orders.reduce((sum, o) => sum + o.totalAmountPaise, 0),
+      paidPaise: orders.reduce((sum, o) => sum + o.paidAmountPaise, 0),
+    };
+  });
+
+  readonly todaysOrdersSummary = computed(() => {
+    const orders = this.filterOrdersByScope('TODAY');
+    return {
+      count: orders.length,
+      bags: orders.reduce((sum, o) => sum + o.bags, 0),
+      totalPaise: orders.reduce((sum, o) => sum + o.totalAmountPaise, 0),
+    };
+  });
+
+  readonly todaysPaymentsSummary = computed(() => {
+    const payments = this.ledger
+      .paymentRecords()
+      .filter((p) => p.targetType === 'ORDER' && p.date === this.todayDate);
+    return {
+      count: payments.length,
+      totalPaise: payments.reduce((sum, p) => sum + p.amountPaise, 0),
+    };
+  });
+
+  private filterOrdersByScope(scope: KpiScope): ClientOrder[] {
+    const all = this.ledger.clientOrders();
+    if (scope === 'TODAY') {
+      return all.filter((o) => o.date === this.todayDate);
+    }
+    if (scope === 'MONTH') {
+      return all.filter((o) => o.monthKey === this.currentMonthKey);
+    }
+    return all;
+  }
+
+  openOrdersFromKpi(): void {
+    const scope = this.ordersScope();
+    if (scope === 'TODAY') {
+      this.ledger.setMonthFilter('ALL');
+      this.ledger.setOrderDateFilter(this.todayDate);
+    } else if (scope === 'MONTH') {
+      this.ledger.setOrderDateFilter('');
+      this.ledger.setMonthFilter(this.currentMonthKey);
+    } else {
+      this.ledger.setOrderDateFilter('');
+      this.ledger.setMonthFilter('ALL');
+    }
+    this.ledger.setTab('orders');
+  }
+
+  openTodaysOrders(): void {
+    this.ledger.setMonthFilter('ALL');
+    this.ledger.setOrderDateFilter(this.todayDate);
+    this.ledger.setTab('orders');
+  }
+
+  openTodaysPayments(): void {
+    this.ledger.setOrderDateFilter('');
+    this.ledger.setTab('orders');
+  }
+
+  scopeLabel(scope: KpiScope): string {
+    if (scope === 'TODAY') return `Today (${this.todayDate})`;
+    if (scope === 'MONTH') return formatMonthKey(this.currentMonthKey);
+    return 'All-time total';
+  }
 
   formatCurrency(paise: number, showDecimals = true): string {
     return formatInr(paise, showDecimals);
-  }
-
-  formatWeight(grams: number): string {
-    return formatKg(grams);
-  }
-
-  formatMonth(monthKey: string): string {
-    return formatMonthKey(monthKey);
   }
 }

@@ -1,13 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import {
-  AbstractControl,
-  FormBuilder,
-  ReactiveFormsModule,
-  ValidationErrors,
-  Validators,
-} from '@angular/forms';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   CheckCircle2,
   Clock,
@@ -15,25 +8,32 @@ import {
   History,
   LucideAngularModule,
   PackagePlus,
+  Trash2,
   X,
 } from 'lucide-angular';
-import { InventoryEntry, PaymentMode } from '../../models/ledger.models';
+import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
+import { InventoryEntry } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
-  BAG_WEIGHT_KG,
   bagsToKg,
-  calculateBagTotalPaise,
-  calculateSettlementAmounts,
   formatInr,
   formatMonthKey,
+  getTodayIsoDate,
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { AddInventoryModalComponent } from './add-inventory-modal.component';
 
 @Component({
   selector: 'app-inventory-tab',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, LucideAngularModule],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    LucideAngularModule,
+    KeepFocusedVisibleDirective,
+    AddInventoryModalComponent,
+  ],
   template: `
     <div class="space-y-6">
       <!-- Header -->
@@ -106,7 +106,7 @@ import {
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
               @for (entry of ledger.filteredInventoryEntries(); track entry.id) {
-                <tr class="transition hover:bg-slate-50/80">
+                <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                   <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
                     {{ entry.date }}
                     @if (entry.notes) {
@@ -160,22 +160,34 @@ import {
                     }
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      (click)="openPaymentModal(entry)"
-                      class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
-                      [ngClass]="
-                        entry.balanceDuePaise > 0
-                          ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      "
-                    >
-                      <lucide-icon
-                        [img]="entry.balanceDuePaise > 0 ? CreditCardIcon : HistoryIcon"
-                        class="h-3.5 w-3.5"
-                      />
-                      {{ entry.balanceDuePaise > 0 ? 'Pay Balance' : 'History' }}
-                    </button>
+                    <div class="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        (click)="openPaymentModal(entry)"
+                        class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
+                        [ngClass]="
+                          entry.balanceDuePaise > 0
+                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        "
+                      >
+                        <lucide-icon
+                          [img]="entry.balanceDuePaise > 0 ? CreditCardIcon : HistoryIcon"
+                          class="h-3.5 w-3.5"
+                        />
+                        {{ entry.balanceDuePaise > 0 ? 'Pay Balance' : 'History' }}
+                      </button>
+
+                      <button
+                        type="button"
+                        (click)="openDeleteModal(entry)"
+                        [attr.aria-label]="'Delete inventory batch from ' + entry.date"
+                        title="Delete inventory entry"
+                        class="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 transition hover:bg-rose-100"
+                      >
+                        <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               } @empty {
@@ -192,192 +204,15 @@ import {
     </div>
 
     <!-- Add Inventory Modal -->
-    @if (showAddModal()) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
-          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
-            <div class="flex items-center gap-2">
-              <lucide-icon [img]="PackagePlusIcon" class="h-4 w-4 text-indigo-600" />
-              <div>
-                <h3 class="text-base font-semibold text-slate-900">Add 25 kg Bag Inventory Entry</h3>
-                <p class="text-xs text-slate-500">
-                  Single-source batch at per-kg rate (1 bag = {{ BAG_WEIGHT_KG }} kg)
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              (click)="closeAddInventoryModal()"
-              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <lucide-icon [img]="XIcon" class="h-5 w-5" />
-            </button>
-          </div>
-
-          <form [formGroup]="inventoryForm" (ngSubmit)="submitInventory()" class="mt-4 space-y-4">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <!-- Date -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Purchase Date</label>
-                <input
-                  type="date"
-                  formControlName="date"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-              </div>
-
-              <!-- Source -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Single Source</label>
-                <select
-                  formControlName="sourceId"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  @if (ledger.sourceParty(); as src) {
-                    <option [value]="src.id">{{ src.name }}</option>
-                  }
-                </select>
-              </div>
-
-              <!-- Bags -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">
-                  Quantity (25 kg Bags)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  formControlName="bags"
-                  placeholder="e.g. 20"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-                @if (bagsControl.touched && bagsControl.invalid) {
-                  <p class="mt-1 text-xs text-rose-600">Enter an integer ≥ 1 bag.</p>
-                }
-              </div>
-
-              <!-- Rate per Kg -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Rate (₹ per kg)</label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  formControlName="ratePerKgRupees"
-                  placeholder="e.g. 52.00"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-                @if (rateControl.touched && rateControl.invalid) {
-                  <p class="mt-1 text-xs text-rose-600">Enter rate/kg &gt; ₹0.</p>
-                }
-              </div>
-
-              <!-- Settlement Mode -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Settlement Mode</label>
-                <select
-                  formControlName="paymentMode"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  <option [value]="PaymentMode.FULL_PAYMENT">FULL_PAYMENT</option>
-                  <option [value]="PaymentMode.PARTIAL_PAYMENT">PARTIAL_PAYMENT</option>
-                </select>
-              </div>
-
-              @if (formValue()?.paymentMode === PaymentMode.PARTIAL_PAYMENT) {
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">
-                    Initial Paid Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    formControlName="paidAmountRupees"
-                    placeholder="Must be less than total"
-                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                  />
-                  @if (inventoryForm.hasError('partialExceedsTotal')) {
-                    <p class="mt-1 text-xs text-rose-600">
-                      Partial payment must be strictly less than total ({{ formatCurrency(livePreview().totalPaise) }}).
-                    </p>
-                  }
-                </div>
-              }
-            </div>
-
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Notes (Optional)</label>
-              <input
-                type="text"
-                formControlName="notes"
-                placeholder="Lot number, transport memo, or batch note"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
-
-            <!-- Live Calculation Preview -->
-            <div class="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-4">
-              <div>
-                <span class="block text-slate-500">Weight Eqv</span>
-                <span class="mt-0.5 block font-semibold text-slate-900 tabular-nums">
-                  {{ livePreview().bags }} × {{ BAG_WEIGHT_KG }} = {{ livePreview().kg | number }} kg
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Total Amount</span>
-                <span class="mt-0.5 block font-bold text-slate-900 tabular-nums">
-                  {{ formatCurrency(livePreview().totalPaise) }}
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Paid Now</span>
-                <span class="mt-0.5 block font-semibold text-emerald-700 tabular-nums">
-                  {{ formatCurrency(livePreview().paidPaise) }}
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Balance Due</span>
-                <span
-                  class="mt-0.5 block font-semibold tabular-nums"
-                  [ngClass]="livePreview().balancePaise > 0 ? 'text-amber-700' : 'text-slate-600'"
-                >
-                  {{ formatCurrency(livePreview().balancePaise) }}
-                </span>
-              </div>
-            </div>
-
-            @if (formError()) {
-              <p class="text-xs font-medium text-rose-600">{{ formError() }}</p>
-            }
-
-            <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                (click)="closeAddInventoryModal()"
-                class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                [disabled]="inventoryForm.invalid"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <lucide-icon [img]="PackagePlusIcon" class="h-4 w-4" />
-                Save Inventory Entry
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    }
+    <app-add-inventory-modal />
 
     <!-- Payment Drawer / Modal -->
     @if (activePaymentEntry(); as target) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
@@ -501,26 +336,116 @@ import {
         </div>
       </div>
     }
+
+    <!-- Delete Inventory Confirmation Modal -->
+    @if (deletingEntry(); as target) {
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
+          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <lucide-icon [img]="TrashIcon" class="h-4 w-4" />
+              </div>
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">Delete Inventory Batch?</h3>
+                <p class="text-xs text-slate-500">
+                  This removes the batch and its source payment records.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="closeDeleteModal()"
+              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <lucide-icon [img]="XIcon" class="h-5 w-5" />
+            </button>
+          </div>
+
+          <dl class="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Source</dt>
+              <dd class="font-semibold text-slate-900">{{ ledger.getPartyName(target.sourceId) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Purchase Date</dt>
+              <dd class="font-medium text-slate-800 tabular-nums">{{ target.date }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Quantity</dt>
+              <dd class="font-semibold text-slate-900 tabular-nums">
+                {{ target.bags }} bags ({{ bagsToKg(target.bags) | number }} kg)
+              </dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Rate / kg</dt>
+              <dd class="text-slate-800 tabular-nums">{{ formatCurrency(target.ratePerKgPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Batch Total</dt>
+              <dd class="font-bold text-slate-900 tabular-nums">{{ formatCurrency(target.totalAmountPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Paid</dt>
+              <dd class="font-semibold text-emerald-700 tabular-nums">{{ formatCurrency(target.paidAmountPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between border-t border-slate-200 pt-2">
+              <dt class="text-slate-600">Balance Due</dt>
+              <dd
+                class="font-bold tabular-nums"
+                [ngClass]="target.balanceDuePaise > 0 ? 'text-amber-700' : 'text-slate-600'"
+              >
+                {{ formatCurrency(target.balanceDuePaise) }}
+              </dd>
+            </div>
+          </dl>
+
+          @if (target.bags > ledger.stockOnHandBags()) {
+            <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Note: Deleting {{ target.bags }} bags exceeds the current {{ ledger.stockOnHandBags() }} bags on hand and will reduce stock below 0.
+            </p>
+          }
+
+          <div class="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              (click)="closeDeleteModal()"
+              class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              (click)="confirmDelete()"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-rose-700"
+            >
+              <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+              Delete Batch
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class InventoryTabComponent {
   readonly ledger = inject(MockLedgerService);
   private readonly fb = inject(FormBuilder);
 
-  readonly PaymentMode = PaymentMode;
-  readonly BAG_WEIGHT_KG = BAG_WEIGHT_KG;
-
   readonly PackagePlusIcon = PackagePlus;
   readonly CreditCardIcon = CreditCard;
   readonly HistoryIcon = History;
   readonly CheckCircleIcon = CheckCircle2;
   readonly ClockIcon = Clock;
+  readonly TrashIcon = Trash2;
   readonly XIcon = X;
 
-  readonly showAddModal = signal<boolean>(false);
-  readonly formError = signal<string | null>(null);
   readonly paymentError = signal<string | null>(null);
   readonly activePaymentEntryId = signal<string | null>(null);
+  readonly deletingEntryId = signal<string | null>(null);
 
   readonly activePaymentEntry = computed<InventoryEntry | null>(() => {
     const id = this.activePaymentEntryId();
@@ -528,129 +453,27 @@ export class InventoryTabComponent {
     return this.ledger.inventoryEntries().find((e) => e.id === id) ?? null;
   });
 
-  readonly inventoryForm = this.fb.group(
-    {
-      date: ['2026-12-12', Validators.required],
-      sourceId: ['src-1', Validators.required],
-      bags: [10, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
-      ratePerKgRupees: [52, [Validators.required, Validators.min(0.01)]],
-      paymentMode: [PaymentMode.FULL_PAYMENT as PaymentMode, Validators.required],
-      paidAmountRupees: [0, [Validators.min(0)]],
-      notes: [''],
-    },
-    { validators: [this.validatePartialPayment] },
-  );
+  readonly deletingEntry = computed<InventoryEntry | null>(() => {
+    const id = this.deletingEntryId();
+    if (!id) return null;
+    return this.ledger.inventoryEntries().find((e) => e.id === id) ?? null;
+  });
 
   readonly paymentForm = this.fb.group({
-    date: ['2026-12-12', Validators.required],
+    date: [getTodayIsoDate(), Validators.required],
     amountRupees: [0, [Validators.required, Validators.min(0.01)]],
     notes: [''],
   });
 
-  readonly formValue = toSignal(this.inventoryForm.valueChanges, {
-    initialValue: this.inventoryForm.getRawValue(),
-  });
-
-  readonly livePreview = computed(() => {
-    const val = this.formValue();
-    const bags = Math.max(0, Math.trunc(Number(val?.bags) || 0));
-    const ratePaise = rupeesToPaise(val?.ratePerKgRupees);
-    const totalPaise = calculateBagTotalPaise(bags, ratePaise);
-    const mode = val?.paymentMode ?? PaymentMode.FULL_PAYMENT;
-    const partialPaise = rupeesToPaise(val?.paidAmountRupees);
-    const settlement = calculateSettlementAmounts(totalPaise, mode, partialPaise);
-
-    return {
-      bags,
-      kg: bagsToKg(bags),
-      totalPaise,
-      paidPaise: settlement.paidAmountPaise,
-      balancePaise: settlement.balanceDuePaise,
-    };
-  });
-
-  constructor() {
-    effect(() => {
-      const src = this.ledger.sourceParty();
-      if (src && !this.inventoryForm.controls.sourceId.value) {
-        this.inventoryForm.controls.sourceId.setValue(src.id);
-      }
-    });
-  }
-
-  get bagsControl() {
-    return this.inventoryForm.controls.bags;
-  }
-
-  get rateControl() {
-    return this.inventoryForm.controls.ratePerKgRupees;
-  }
-
-  private validatePartialPayment(group: AbstractControl): ValidationErrors | null {
-    const mode = group.get('paymentMode')?.value;
-    if (mode !== PaymentMode.PARTIAL_PAYMENT) {
-      return null;
-    }
-    const bags = Math.max(0, Math.trunc(Number(group.get('bags')?.value) || 0));
-    const ratePaise = rupeesToPaise(group.get('ratePerKgRupees')?.value);
-    const totalPaise = calculateBagTotalPaise(bags, ratePaise);
-    const paidPaise = rupeesToPaise(group.get('paidAmountRupees')?.value);
-
-    if (totalPaise > 0 && paidPaise >= totalPaise) {
-      return { partialExceedsTotal: true };
-    }
-    return null;
-  }
-
   openAddInventoryModal(): void {
-    this.formError.set(null);
-    this.inventoryForm.reset({
-      date: '2026-12-12',
-      sourceId: this.ledger.sourceParty()?.id ?? 'src-1',
-      bags: 10,
-      ratePerKgRupees: 52,
-      paymentMode: PaymentMode.FULL_PAYMENT,
-      paidAmountRupees: 0,
-      notes: '',
-    });
-    this.showAddModal.set(true);
-  }
-
-  closeAddInventoryModal(): void {
-    this.showAddModal.set(false);
-  }
-
-  submitInventory(): void {
-    this.formError.set(null);
-    if (this.inventoryForm.invalid) {
-      this.inventoryForm.markAllAsTouched();
-      return;
-    }
-
-    const v = this.inventoryForm.getRawValue();
-    const result = this.ledger.addInventoryEntry({
-      date: v.date!,
-      sourceId: v.sourceId!,
-      bags: Number(v.bags),
-      ratePerKgPaise: rupeesToPaise(v.ratePerKgRupees),
-      paymentMode: v.paymentMode!,
-      paidAmountPaise: rupeesToPaise(v.paidAmountRupees),
-      notes: v.notes ?? undefined,
-    });
-
-    if (!result.ok) {
-      this.formError.set(result.error ?? 'Failed to add inventory entry.');
-      return;
-    }
-
-    this.closeAddInventoryModal();
+    this.ledger.openAddInventoryModal();
   }
 
   openPaymentModal(entry: InventoryEntry): void {
     this.paymentError.set(null);
     this.activePaymentEntryId.set(entry.id);
     this.paymentForm.reset({
-      date: '2026-12-12',
+      date: getTodayIsoDate(),
       amountRupees: paiseToRupees(entry.balanceDuePaise),
       notes: '',
     });
@@ -679,6 +502,21 @@ export class InventoryTabComponent {
     }
 
     this.closePaymentModal();
+  }
+
+  openDeleteModal(entry: InventoryEntry): void {
+    this.deletingEntryId.set(entry.id);
+  }
+
+  closeDeleteModal(): void {
+    this.deletingEntryId.set(null);
+  }
+
+  confirmDelete(): void {
+    const entry = this.deletingEntry();
+    if (!entry) return;
+    this.ledger.deleteInventoryEntry(entry.id);
+    this.closeDeleteModal();
   }
 
   bagsToKg(bags: number): number {

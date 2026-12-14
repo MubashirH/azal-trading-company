@@ -1,22 +1,21 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   Building2,
   Edit3,
   LucideAngularModule,
-  PlusCircle,
   UserPlus,
   Users,
 } from 'lucide-angular';
 import { Party, PartyType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import { formatInr, formatKg, formatMonthKey } from '../../utils/ledger-math.util';
+import { PartyFormModalComponent } from './party-form-modal.component';
 
 @Component({
   selector: 'app-parties-tab',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, LucideAngularModule],
+  imports: [CommonModule, LucideAngularModule, PartyFormModalComponent],
   template: `
     <div class="space-y-6">
       <!-- Header -->
@@ -31,117 +30,31 @@ import { formatInr, formatKg, formatMonthKey } from '../../utils/ledger-math.uti
           </p>
         </div>
 
-        <div class="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs shadow-2xs sm:self-auto">
-          <lucide-icon [img]="UsersIcon" class="h-4 w-4 text-indigo-600" />
-          <span class="text-slate-600">
-            1 Source • {{ ledger.clients().length }} Clients
-          </span>
+        <div class="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+          <button
+            type="button"
+            (click)="openAddPartyModal()"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:text-sm"
+          >
+            <lucide-icon [img]="UserPlusIcon" class="h-4 w-4" />
+            Add Client
+          </button>
+          <div class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs shadow-2xs">
+            <lucide-icon [img]="UsersIcon" class="h-4 w-4 text-indigo-600" />
+            <span class="text-slate-600">
+              1 Source • {{ ledger.clients().length }} Clients
+            </span>
+          </div>
         </div>
       </div>
 
-      <!-- Add / Edit Party Form -->
-      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
-        <div class="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-          <div class="flex items-center gap-2">
-            <lucide-icon
-              [img]="editingPartyId() ? EditIcon : UserPlusIcon"
-              class="h-4 w-4 text-indigo-600"
-            />
-            <h2 class="text-sm font-semibold text-slate-900">
-              {{ editingPartyId() ? 'Edit Party Profile' : 'Add New Client Profile' }}
-            </h2>
-          </div>
-
-          @if (editingPartyId()) {
-            <button
-              type="button"
-              (click)="cancelEdit()"
-              class="text-xs font-medium text-slate-500 hover:text-slate-800"
-            >
-              Cancel Edit
-            </button>
-          }
-        </div>
-
-        <form [formGroup]="partyForm" (ngSubmit)="submitParty()" class="space-y-4">
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <!-- Name -->
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Party Name</label>
-              <input
-                type="text"
-                formControlName="name"
-                placeholder="e.g. Cauvery Provisions"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-              @if (partyForm.controls.name.touched && partyForm.controls.name.invalid) {
-                <p class="mt-1 text-xs text-rose-600">Party name is required.</p>
-              }
-            </div>
-
-            <!-- Type (Locked to CLIENT when adding new since single source exists) -->
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Role</label>
-              <select
-                formControlName="type"
-                class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700 focus:outline-none"
-              >
-                <option [value]="PartyType.CLIENT">CLIENT</option>
-                @if (editingPartyType() === PartyType.SOURCE || !ledger.sourceParty()) {
-                  <option [value]="PartyType.SOURCE">SOURCE (Single Source)</option>
-                }
-              </select>
-            </div>
-
-            <!-- Phone -->
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Phone</label>
-              <input
-                type="text"
-                formControlName="phone"
-                placeholder="+91 98xxx xxxxx"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
-
-            <!-- Location -->
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Location</label>
-              <input
-                type="text"
-                formControlName="location"
-                placeholder="Market / City"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div class="flex-1">
-              <label class="mb-1 block text-xs font-medium text-slate-700">Notes</label>
-              <input
-                type="text"
-                formControlName="notes"
-                placeholder="Settlement preference or delivery instructions"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              [disabled]="partyForm.invalid"
-              class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-45"
-            >
-              <lucide-icon [img]="editingPartyId() ? EditIcon : PlusCircleIcon" class="h-4 w-4" />
-              {{ editingPartyId() ? 'Update Profile' : 'Add Client' }}
-            </button>
-          </div>
-
-          @if (partyError()) {
-            <p class="text-xs font-medium text-rose-600">{{ partyError() }}</p>
-          }
-        </form>
-      </section>
+      <!-- Add / Edit Party Modal -->
+      <app-party-form-modal
+        [isOpen]="showPartyModal()"
+        [editingParty]="editingParty()"
+        (closed)="cancelEdit()"
+        (saved)="cancelEdit()"
+      />
 
       <!-- Parties & Balances Table -->
       <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
@@ -174,8 +87,12 @@ import { formatInr, formatKg, formatMonthKey } from '../../utils/ledger-math.uti
             <tbody class="divide-y divide-slate-100 bg-white">
               @for (row of ledger.partyLedgerSummaries(); track row.party.id) {
                 <tr
-                  class="transition hover:bg-slate-50/80"
-                  [ngClass]="row.party.type === PartyType.SOURCE ? 'bg-indigo-50/25' : ''"
+                  class="transition hover:bg-slate-100/70"
+                  [ngClass]="
+                    row.party.type === PartyType.SOURCE
+                      ? 'bg-indigo-50/35'
+                      : 'odd:bg-white even:bg-slate-50/75'
+                  "
                 >
                   <td class="px-4 py-3">
                     <div class="flex items-center gap-2">
@@ -271,78 +188,29 @@ import { formatInr, formatKg, formatMonthKey } from '../../utils/ledger-math.uti
 })
 export class PartiesTabComponent {
   readonly ledger = inject(MockLedgerService);
-  private readonly fb = inject(FormBuilder);
 
   readonly PartyType = PartyType;
-
   readonly UsersIcon = Users;
   readonly UserPlusIcon = UserPlus;
-  readonly PlusCircleIcon = PlusCircle;
   readonly EditIcon = Edit3;
   readonly BuildingIcon = Building2;
 
-  readonly editingPartyId = signal<string | null>(null);
-  readonly editingPartyType = signal<PartyType | null>(null);
-  readonly partyError = signal<string | null>(null);
+  readonly editingParty = signal<Party | null>(null);
+  readonly showPartyModal = signal(false);
 
-  readonly partyForm = this.fb.group({
-    name: ['', [Validators.required, Validators.minLength(2)]],
-    type: [PartyType.CLIENT as PartyType, Validators.required],
-    phone: [''],
-    location: [''],
-    notes: [''],
-  });
+  openAddPartyModal(): void {
+    this.editingParty.set(null);
+    this.showPartyModal.set(true);
+  }
 
   startEdit(party: Party): void {
-    this.partyError.set(null);
-    this.editingPartyId.set(party.id);
-    this.editingPartyType.set(party.type);
-    this.partyForm.reset({
-      name: party.name,
-      type: party.type,
-      phone: party.phone ?? '',
-      location: party.location ?? '',
-      notes: party.notes ?? '',
-    });
-    this.partyForm.controls.type.disable();
+    this.editingParty.set(party);
+    this.showPartyModal.set(true);
   }
 
   cancelEdit(): void {
-    this.editingPartyId.set(null);
-    this.editingPartyType.set(null);
-    this.partyForm.controls.type.enable();
-    this.partyForm.reset({
-      name: '',
-      type: PartyType.CLIENT,
-      phone: '',
-      location: '',
-      notes: '',
-    });
-  }
-
-  submitParty(): void {
-    this.partyError.set(null);
-    if (this.partyForm.invalid) {
-      this.partyForm.markAllAsTouched();
-      return;
-    }
-
-    const v = this.partyForm.getRawValue();
-    const res = this.ledger.saveParty({
-      id: this.editingPartyId() ?? undefined,
-      name: v.name!,
-      type: v.type!,
-      phone: v.phone ?? undefined,
-      location: v.location ?? undefined,
-      notes: v.notes ?? undefined,
-    });
-
-    if (!res.ok) {
-      this.partyError.set(res.error ?? 'Failed to save party.');
-      return;
-    }
-
-    this.cancelEdit();
+    this.editingParty.set(null);
+    this.showPartyModal.set(false);
   }
 
   formatCurrency(paise: number): string {

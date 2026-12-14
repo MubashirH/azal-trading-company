@@ -16,6 +16,13 @@ export const WastageStatus = {
 } as const;
 export type WastageStatus = (typeof WastageStatus)[keyof typeof WastageStatus];
 
+export const ExpenseCategory = {
+  PETROL: 'PETROL',
+  LABOUR: 'LABOUR',
+  MISCELLANEOUS: 'MISCELLANEOUS',
+} as const;
+export type ExpenseCategory = (typeof ExpenseCategory)[keyof typeof ExpenseCategory];
+
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
 
 export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'parties';
@@ -131,4 +138,13 @@ export interface BagEditPreview {
   paidAmountPaise: number;
   newBalanceDuePaise: number;
   overpaymentPaise: number;
+}
+
+export interface ExpenseEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  category: ExpenseCategory;
+  amountPaise: number; // integer paise
+  createdAt: string;
 }

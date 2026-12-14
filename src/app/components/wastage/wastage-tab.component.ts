@@ -16,6 +16,7 @@ import {
   TrendingDown,
   X,
 } from 'lucide-angular';
+import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
 import { WastageEntry, WastageStatus } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
@@ -35,7 +36,13 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
 @Component({
   selector: 'app-wastage-tab',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, LucideAngularModule],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    FormsModule,
+    LucideAngularModule,
+    KeepFocusedVisibleDirective,
+  ],
   template: `
     <div class="space-y-6">
       <!-- Header & Source Deduction Snapshot -->
@@ -50,33 +57,57 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           </p>
         </div>
 
-        <div
-          class="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2 text-xs"
-        >
-          <div>
-            <span class="text-slate-600">Deducted:</span>
-            <span class="ml-1 font-bold text-emerald-800 tabular-nums">
-              -{{ formatCurrency(ledger.totalWastageDeductionsPaise()) }}
-            </span>
-          </div>
-          <span class="text-slate-300">|</span>
-          <div>
-            <span class="text-slate-600">Net Source Payable:</span>
-            <span class="ml-1 font-bold text-slate-900 tabular-nums">
-              {{ formatCurrency(ledger.netSourcePayablePaise()) }}
-            </span>
+        <div class="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            (click)="openWastageModal()"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:text-sm"
+          >
+            <lucide-icon [img]="RecycleIcon" class="h-4 w-4" />
+            Log Wastage
+          </button>
+          <div
+            class="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2 text-xs"
+          >
+            <div>
+              <span class="text-slate-600">Deducted:</span>
+              <span class="ml-1 font-bold text-emerald-800 tabular-nums">
+                -{{ formatCurrency(ledger.totalWastageDeductionsPaise()) }}
+              </span>
+            </div>
+            <span class="text-slate-300">|</span>
+            <div>
+              <span class="text-slate-600">Net Source Payable:</span>
+              <span class="ml-1 font-bold text-slate-900 tabular-nums">
+                {{ formatCurrency(ledger.netSourcePayablePaise()) }}
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Log Client Wastage Form -->
-      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
-        <div class="mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
-          <lucide-icon [img]="RecycleIcon" class="h-4 w-4 text-rose-600" />
-          <h2 class="text-sm font-semibold text-slate-900">Log Client Wastage Return (kg)</h2>
-        </div>
+      @if (showWastageModal()) {
+        <div
+          appKeepFocusedVisible
+          class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+        >
+          <section class="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
+            <div class="mb-4 flex items-start justify-between border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2">
+                <lucide-icon [img]="RecycleIcon" class="h-4 w-4 text-rose-600" />
+                <h2 class="text-sm font-semibold text-slate-900">Log Client Wastage Return (kg)</h2>
+              </div>
+              <button
+                type="button"
+                (click)="closeWastageModal()"
+                class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <lucide-icon [img]="XIcon" class="h-5 w-5" />
+              </button>
+            </div>
 
-        <form [formGroup]="wastageForm" (ngSubmit)="submitWastage()" class="space-y-4">
+            <form [formGroup]="wastageForm" (ngSubmit)="submitWastage()" class="space-y-4">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <!-- Date -->
             <div>
@@ -183,8 +214,10 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           @if (wastageError()) {
             <p class="text-xs font-medium text-rose-600">{{ wastageError() }}</p>
           }
-        </form>
-      </section>
+            </form>
+          </section>
+        </div>
+      }
 
       <!-- Segmented / Tabbed Tables -->
       <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
@@ -276,7 +309,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 @for (entry of filteredEntries(); track entry.id) {
-                  <tr class="transition hover:bg-slate-50/80">
+                  <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                     <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
                       {{ entry.date }}
                       @if (entry.notes) {
@@ -375,7 +408,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 @for (row of ledger.monthlyWastageSummaries(); track row.monthKey) {
-                  <tr class="transition hover:bg-slate-50">
+                  <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                     <td class="px-4 py-3 font-medium text-slate-900">
                       {{ formatMonth(row.monthKey) }}
                       <span class="ml-1 text-xs text-slate-400">({{ row.monthKey }})</span>
@@ -424,7 +457,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 @for (row of ledger.clientWastageSummaries(); track row.clientId) {
-                  <tr class="transition hover:bg-slate-50">
+                  <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
                     <td class="px-4 py-3 font-medium text-slate-900">{{ row.clientName }}</td>
                     <td class="px-4 py-3 text-right text-slate-600 tabular-nums">
                       {{ row.entryCount }}
@@ -458,8 +491,11 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
 
     <!-- Source Sale Rate & Deduction Modal -->
     @if (settlingEntry(); as target) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
@@ -583,6 +619,7 @@ export class WastageTabComponent {
 
   readonly wastageError = signal<string | null>(null);
   readonly rateError = signal<string | null>(null);
+  readonly showWastageModal = signal(false);
   readonly settlingEntryId = signal<string | null>(null);
 
   readonly settlingEntry = computed<WastageEntry | null>(() => {
@@ -654,6 +691,15 @@ export class WastageTabComponent {
     }
   }
 
+  openWastageModal(): void {
+    this.wastageError.set(null);
+    this.showWastageModal.set(true);
+  }
+
+  closeWastageModal(): void {
+    this.showWastageModal.set(false);
+  }
+
   submitWastage(): void {
     this.wastageError.set(null);
     if (this.wastageForm.invalid) {
@@ -681,6 +727,7 @@ export class WastageTabComponent {
       orderId: '',
       notes: '',
     });
+    this.closeWastageModal();
   }
 
   openRateModal(entry: WastageEntry): void {

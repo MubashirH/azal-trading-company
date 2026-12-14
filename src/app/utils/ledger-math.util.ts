@@ -217,3 +217,14 @@ export function formatMonthKey(monthKey: string): string {
     timeZone: 'UTC',
   });
 }
+
+/**
+ * Returns today's local date in YYYY-MM-DD format.
+ */
+export function getTodayIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}

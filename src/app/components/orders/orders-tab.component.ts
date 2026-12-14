@@ -2,11 +2,9 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
-  AbstractControl,
   FormBuilder,
   FormsModule,
   ReactiveFormsModule,
-  ValidationErrors,
   Validators,
 } from '@angular/forms';
 import {
@@ -18,27 +16,34 @@ import {
   LucideAngularModule,
   RotateCcw,
   ShoppingCart,
+  Trash2,
   X,
 } from 'lucide-angular';
-import { BagEditPreview, ClientOrder, PaymentMode } from '../../models/ledger.models';
+import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
+import { BagEditPreview, ClientOrder } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
-  BAG_WEIGHT_KG,
   bagsToKg,
-  calculateBagTotalPaise,
-  calculateSettlementAmounts,
   formatInr,
-  formatMonthKey,
+  getTodayIsoDate,
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { CreateOrderModalComponent } from './create-order-modal.component';
 
 type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
 
 @Component({
   selector: 'app-orders-tab',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, LucideAngularModule],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    FormsModule,
+    LucideAngularModule,
+    KeepFocusedVisibleDirective,
+    CreateOrderModalComponent,
+  ],
   template: `
     <div class="space-y-6">
       <!-- Header -->
@@ -92,6 +97,33 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
 
           <!-- Table Filters -->
           <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1">
+              <input
+                type="date"
+                aria-label="Filter orders by date"
+                [ngModel]="ledger.orderDateFilter()"
+                (ngModelChange)="ledger.setOrderDateFilter($event || '')"
+                class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              />
+              @if (ledger.orderDateFilter()) {
+                <button
+                  type="button"
+                  (click)="ledger.setOrderDateFilter('')"
+                  class="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Clear
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  (click)="ledger.setOrderDateFilter(todayDate)"
+                  class="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  Today
+                </button>
+              }
+            </div>
+
             <select
               [ngModel]="clientFilter()"
               (ngModelChange)="clientFilter.set($event)"
@@ -120,51 +152,101 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
           <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
             <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
               <tr>
-                <th class="px-4 py-3">Date</th>
-                <th class="px-4 py-3">Client</th>
-                <th class="px-4 py-3 text-right">Bags</th>
-                <th class="px-4 py-3 text-right">Kg</th>
-                <th class="px-4 py-3 text-right">Rate/kg</th>
-                <th class="px-4 py-3 text-right">Total</th>
-                <th class="px-4 py-3 text-right">Paid</th>
-                <th class="px-4 py-3 text-right">Balance / Credit</th>
-                <th class="px-4 py-3">Status</th>
-                <th class="px-4 py-3 text-right">Actions</th>
+                <th
+                  class="sticky left-0 z-20 border-r border-slate-200/80 bg-slate-50 px-4 py-3 whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]"
+                >
+                  Client
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">Date</th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">
+                  <div
+                    class="inline-flex items-center rounded-md border border-slate-200 bg-white p-0.5 text-[11px] font-semibold normal-case shadow-2xs"
+                    role="group"
+                    aria-label="Quantity unit switch"
+                  >
+                    <button
+                      type="button"
+                      (click)="quantityUnit.set('BAGS')"
+                      class="rounded px-2 py-0.5 transition"
+                      [ngClass]="
+                        quantityUnit() === 'BAGS'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      "
+                    >
+                      Bags
+                    </button>
+                    <button
+                      type="button"
+                      (click)="quantityUnit.set('KG')"
+                      class="rounded px-2 py-0.5 transition"
+                      [ngClass]="
+                        quantityUnit() === 'KG'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      "
+                    >
+                      Kgs
+                    </button>
+                  </div>
+                </th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">Rate/kg</th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">Total</th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">Paid</th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">Balance / Credit</th>
+                <th class="px-4 py-3 whitespace-nowrap">Status</th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
               @for (order of filteredOrders(); track order.id) {
                 <tr
-                  class="transition hover:bg-slate-50/80"
-                  [ngClass]="order.overpaymentPaise > 0 ? 'bg-rose-50/30' : ''"
+                  class="group transition hover:bg-slate-100/70"
+                  [ngClass]="
+                    order.overpaymentPaise > 0
+                      ? 'bg-rose-50/40'
+                      : 'odd:bg-white even:bg-slate-50/75'
+                  "
                 >
+                  <td
+                    class="sticky left-0 z-10 border-r border-slate-100 px-4 py-3 font-medium whitespace-nowrap text-slate-900 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)] transition-colors"
+                    [ngClass]="
+                      order.overpaymentPaise > 0
+                        ? 'bg-rose-50 group-hover:bg-rose-100/70'
+                        : 'bg-white group-even:bg-slate-50 group-hover:bg-slate-100'
+                    "
+                  >
+                    {{ ledger.getPartyName(order.clientId) }}
+                  </td>
                   <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
                     {{ order.date }}
-                    <span class="block text-[11px] font-normal text-slate-400">
-                      {{ formatMonth(order.monthKey) }}
-                    </span>
-                  </td>
-                  <td class="px-4 py-3">
-                    <p class="font-medium text-slate-900">
-                      {{ ledger.getPartyName(order.clientId) }}
-                    </p>
-                    @if (order.notes) {
-                      <p class="max-w-[210px] truncate text-xs text-slate-400">{{ order.notes }}</p>
-                    }
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-right tabular-nums">
-                    <span class="font-semibold text-slate-900">{{ order.bags }}</span>
-                    @if (order.bags < order.originalBags) {
-                      <span
-                        class="mt-0.5 block text-[11px] font-medium text-indigo-600"
-                        title="Bags returned to stock"
-                      >
-                        was {{ order.originalBags }} (−{{ order.originalBags - order.bags }})
+                    @if (quantityUnit() === 'BAGS') {
+                      <span class="font-semibold text-slate-900">
+                        {{ order.bags }} {{ order.bags === 1 ? 'bag' : 'bags' }}
                       </span>
+                      @if (order.bags < order.originalBags) {
+                        <span
+                          class="mt-0.5 block text-[11px] font-medium text-indigo-600"
+                          title="Bags returned to stock"
+                        >
+                          was {{ order.originalBags }} (−{{ order.originalBags - order.bags }})
+                        </span>
+                      }
+                    } @else {
+                      <span class="font-semibold text-slate-900">
+                        {{ bagsToKg(order.bags) | number }} kg
+                      </span>
+                      @if (order.bags < order.originalBags) {
+                        <span
+                          class="mt-0.5 block text-[11px] font-medium text-indigo-600"
+                          title="Weight returned to stock"
+                        >
+                          was {{ bagsToKg(order.originalBags) | number }} kg (−{{ bagsToKg(order.originalBags - order.bags) | number }} kg)
+                        </span>
+                      }
                     }
-                  </td>
-                  <td class="whitespace-nowrap px-4 py-3 text-right text-slate-600 tabular-nums">
-                    {{ bagsToKg(order.bags) | number }} kg
                   </td>
                   <td class="whitespace-nowrap px-4 py-3 text-right text-slate-700 tabular-nums">
                     {{ formatCurrency(order.ratePerKgPaise) }}
@@ -231,12 +313,22 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                           Pay
                         </button>
                       }
+
+                      <button
+                        type="button"
+                        (click)="openDeleteOrderModal(order)"
+                        [attr.aria-label]="'Delete order for ' + ledger.getPartyName(order.clientId)"
+                        title="Delete order"
+                        class="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 p-1.5 text-rose-600 transition hover:bg-rose-100"
+                      >
+                        <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </td>
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="10" class="px-4 py-8 text-center text-sm text-slate-500">
+                  <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">
                     No client orders match the active filters.
                   </td>
                 </tr>
@@ -248,194 +340,15 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
     </div>
 
     <!-- Create Client Order Modal -->
-    @if (showCreateOrderModal()) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
-          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
-            <div class="flex items-center gap-2">
-              <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4 text-indigo-600" />
-              <div>
-                <h3 class="text-base font-semibold text-slate-900">Create Client Order (25 kg Bags)</h3>
-                <p class="text-xs text-slate-500">
-                  Available Stock: {{ ledger.stockOnHandBags() }} bags ({{ ledger.stockOnHandKg() | number }} kg)
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              (click)="closeCreateOrderModal()"
-              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            >
-              <lucide-icon [img]="XIcon" class="h-5 w-5" />
-            </button>
-          </div>
-
-          <form [formGroup]="orderForm" (ngSubmit)="submitOrder()" class="mt-4 space-y-4">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <!-- Date -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Order Date</label>
-                <input
-                  type="date"
-                  formControlName="date"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-              </div>
-
-              <!-- Client -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Client</label>
-                <select
-                  formControlName="clientId"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  @for (c of ledger.clients(); track c.id) {
-                    <option [value]="c.id">{{ c.name }}</option>
-                  }
-                </select>
-              </div>
-
-              <!-- Bags -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">
-                  Bags (max {{ ledger.stockOnHandBags() }})
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  formControlName="bags"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-                @if (orderForm.hasError('exceedsStock')) {
-                  <p class="mt-1 text-xs text-rose-600">
-                    Only {{ ledger.stockOnHandBags() }} bags available in stock.
-                  </p>
-                }
-              </div>
-
-              <!-- Rate per kg -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Rate (₹ per kg)</label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  formControlName="ratePerKgRupees"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-              </div>
-
-              <!-- Settlement Mode -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Settlement Mode</label>
-                <select
-                  formControlName="paymentMode"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  <option [value]="PaymentMode.FULL_PAYMENT">FULL_PAYMENT</option>
-                  <option [value]="PaymentMode.PARTIAL_PAYMENT">PARTIAL_PAYMENT</option>
-                </select>
-              </div>
-
-              @if (orderFormVal()?.paymentMode === PaymentMode.PARTIAL_PAYMENT) {
-                <div>
-                  <label class="mb-1 block text-xs font-medium text-slate-700">
-                    Initial Paid Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    formControlName="paidAmountRupees"
-                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                  />
-                  @if (orderForm.hasError('partialExceedsTotal')) {
-                    <p class="mt-1 text-xs text-rose-600">
-                      Partial payment must be strictly less than total ({{ formatCurrency(liveOrderPreview().totalPaise) }}).
-                    </p>
-                  }
-                </div>
-              }
-            </div>
-
-            <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Notes (Optional)</label>
-              <input
-                type="text"
-                formControlName="notes"
-                placeholder="Dispatch vehicle, delivery slot, or payment note"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              />
-            </div>
-
-            <!-- Live Calculation Preview -->
-            <div class="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-5">
-              <div>
-                <span class="block text-slate-500">Order Weight</span>
-                <span class="mt-0.5 block font-semibold text-slate-900 tabular-nums">
-                  {{ liveOrderPreview().kg | number }} kg
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Total</span>
-                <span class="mt-0.5 block font-bold text-slate-900 tabular-nums">
-                  {{ formatCurrency(liveOrderPreview().totalPaise) }}
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Paid</span>
-                <span class="mt-0.5 block font-semibold text-emerald-700 tabular-nums">
-                  {{ formatCurrency(liveOrderPreview().paidPaise) }}
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Balance Due</span>
-                <span
-                  class="mt-0.5 block font-semibold tabular-nums"
-                  [ngClass]="liveOrderPreview().balancePaise > 0 ? 'text-amber-700' : 'text-slate-600'"
-                >
-                  {{ formatCurrency(liveOrderPreview().balancePaise) }}
-                </span>
-              </div>
-              <div>
-                <span class="block text-slate-500">Stock After</span>
-                <span class="mt-0.5 block font-medium text-indigo-700 tabular-nums">
-                  {{ liveOrderPreview().remainingStock }} bags
-                </span>
-              </div>
-            </div>
-
-            @if (orderError()) {
-              <p class="text-xs font-medium text-rose-600">{{ orderError() }}</p>
-            }
-
-            <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                (click)="closeCreateOrderModal()"
-                class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                [disabled]="orderForm.invalid"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4" />
-                Create Client Order
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    }
+    <app-create-order-modal />
 
     <!-- Edit Order Bags Modal (Bag Return + Overpayment Warning) -->
     @if (editingOrder(); as target) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
@@ -568,8 +481,11 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
 
     <!-- Follow-up Order Payment Modal -->
     @if (payingOrder(); as target) {
-      <div class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
-        <div class="w-full max-w-lg rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
@@ -688,14 +604,115 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
         </div>
       </div>
     }
+
+    <!-- Delete Order Confirmation Modal -->
+    @if (deletingOrder(); as target) {
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
+      >
+        <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
+          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <lucide-icon [img]="TrashIcon" class="h-4 w-4" />
+              </div>
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">Delete Client Order?</h3>
+                <p class="text-xs text-slate-500">
+                  This action removes the order and its recorded payments.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="closeDeleteOrderModal()"
+              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <lucide-icon [img]="XIcon" class="h-5 w-5" />
+            </button>
+          </div>
+
+          <dl class="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Client</dt>
+              <dd class="font-semibold text-slate-900">{{ ledger.getPartyName(target.clientId) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Order Date</dt>
+              <dd class="font-medium text-slate-800 tabular-nums">{{ target.date }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Quantity</dt>
+              <dd class="font-semibold text-slate-900 tabular-nums">
+                {{ target.bags }} {{ target.bags === 1 ? 'bag' : 'bags' }} ({{ bagsToKg(target.bags) | number }} kg)
+              </dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Rate / kg</dt>
+              <dd class="text-slate-800 tabular-nums">{{ formatCurrency(target.ratePerKgPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Order Total</dt>
+              <dd class="font-bold text-slate-900 tabular-nums">{{ formatCurrency(target.totalAmountPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between">
+              <dt class="text-slate-500">Paid</dt>
+              <dd class="font-semibold text-emerald-700 tabular-nums">{{ formatCurrency(target.paidAmountPaise) }}</dd>
+            </div>
+            <div class="flex items-center justify-between border-t border-slate-200 pt-2">
+              <dt class="text-slate-600">
+                {{ target.overpaymentPaise > 0 ? 'Overpayment Credit' : 'Balance Due' }}
+              </dt>
+              <dd
+                class="font-bold tabular-nums"
+                [ngClass]="
+                  target.overpaymentPaise > 0
+                    ? 'text-rose-600'
+                    : target.balanceDuePaise > 0
+                      ? 'text-amber-700'
+                      : 'text-slate-600'
+                "
+              >
+                {{
+                  formatCurrency(
+                    target.overpaymentPaise > 0 ? target.overpaymentPaise : target.balanceDuePaise
+                  )
+                }}
+              </dd>
+            </div>
+          </dl>
+
+          <p class="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-800">
+            Restores <strong class="tabular-nums">{{ target.bags }}</strong>
+            {{ target.bags === 1 ? 'bag' : 'bags' }} ({{ bagsToKg(target.bags) | number }} kg) back to Stock on Hand.
+          </p>
+
+          <div class="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              (click)="closeDeleteOrderModal()"
+              class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              (click)="confirmDeleteOrder()"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-rose-700"
+            >
+              <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+              Delete Order
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class OrdersTabComponent {
   readonly ledger = inject(MockLedgerService);
   private readonly fb = inject(FormBuilder);
-
-  readonly PaymentMode = PaymentMode;
-  readonly BAG_WEIGHT_KG = BAG_WEIGHT_KG;
 
   readonly ShoppingCartIcon = ShoppingCart;
   readonly EditIcon = Edit3;
@@ -704,18 +721,20 @@ export class OrdersTabComponent {
   readonly CheckCircleIcon = CheckCircle2;
   readonly ClockIcon = Clock;
   readonly RotateCcwIcon = RotateCcw;
+  readonly TrashIcon = Trash2;
   readonly XIcon = X;
+  readonly todayDate = getTodayIsoDate();
 
   readonly clientFilter = signal<string>('ALL');
   readonly statusFilter = signal<OrderStatusFilter>('ALL');
+  readonly quantityUnit = signal<'BAGS' | 'KG'>('BAGS');
 
-  readonly showCreateOrderModal = signal<boolean>(false);
-  readonly orderError = signal<string | null>(null);
   readonly editError = signal<string | null>(null);
   readonly orderPaymentError = signal<string | null>(null);
 
   readonly editingOrderId = signal<string | null>(null);
   readonly payingOrderId = signal<string | null>(null);
+  readonly deletingOrderId = signal<string | null>(null);
 
   readonly editingOrder = computed<ClientOrder | null>(() => {
     const id = this.editingOrderId();
@@ -727,18 +746,10 @@ export class OrdersTabComponent {
     return id ? this.ledger.clientOrders().find((o) => o.id === id) ?? null : null;
   });
 
-  readonly orderForm = this.fb.group(
-    {
-      date: ['2026-12-12', Validators.required],
-      clientId: ['cli-1', Validators.required],
-      bags: [5, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
-      ratePerKgRupees: [60, [Validators.required, Validators.min(0.01)]],
-      paymentMode: [PaymentMode.FULL_PAYMENT as PaymentMode, Validators.required],
-      paidAmountRupees: [0, [Validators.min(0)]],
-      notes: [''],
-    },
-    { validators: [(g) => this.validateOrderForm(g)] },
-  );
+  readonly deletingOrder = computed<ClientOrder | null>(() => {
+    const id = this.deletingOrderId();
+    return id ? this.ledger.clientOrders().find((o) => o.id === id) ?? null : null;
+  });
 
   readonly editBagsForm = this.fb.group({
     newBags: [1, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
@@ -746,36 +757,13 @@ export class OrdersTabComponent {
   });
 
   readonly orderPaymentForm = this.fb.group({
-    date: ['2026-12-12', Validators.required],
+    date: [getTodayIsoDate(), Validators.required],
     amountRupees: [0, [Validators.required, Validators.min(0.01)]],
     notes: [''],
   });
 
-  readonly orderFormVal = toSignal(this.orderForm.valueChanges, {
-    initialValue: this.orderForm.getRawValue(),
-  });
-
   readonly editBagsVal = toSignal(this.editBagsForm.valueChanges, {
     initialValue: this.editBagsForm.getRawValue(),
-  });
-
-  readonly liveOrderPreview = computed(() => {
-    const val = this.orderFormVal();
-    const bags = Math.max(0, Math.trunc(Number(val?.bags) || 0));
-    const ratePaise = rupeesToPaise(val?.ratePerKgRupees);
-    const totalPaise = calculateBagTotalPaise(bags, ratePaise);
-    const mode = val?.paymentMode ?? PaymentMode.FULL_PAYMENT;
-    const partialPaise = rupeesToPaise(val?.paidAmountRupees);
-    const settlement = calculateSettlementAmounts(totalPaise, mode, partialPaise);
-
-    return {
-      bags,
-      kg: bagsToKg(bags),
-      totalPaise,
-      paidPaise: settlement.paidAmountPaise,
-      balancePaise: settlement.balanceDuePaise,
-      remainingStock: this.ledger.stockOnHandBags() - bags,
-    };
   });
 
   readonly editPreview = computed<BagEditPreview | null>(() => {
@@ -788,8 +776,10 @@ export class OrdersTabComponent {
   readonly filteredOrders = computed<ClientOrder[]>(() => {
     const client = this.clientFilter();
     const status = this.statusFilter();
+    const dateFilter = this.ledger.orderDateFilter();
 
     return this.ledger.filteredClientOrders().filter((order) => {
+      if (dateFilter && order.date !== dateFilter) return false;
       if (client !== 'ALL' && order.clientId !== client) return false;
       if (status === 'OVERPAID' && order.overpaymentPaise <= 0) return false;
       if (status === 'DUE' && order.balanceDuePaise <= 0) return false;
@@ -804,69 +794,8 @@ export class OrdersTabComponent {
     this.filteredOrders().reduce((sum, o) => sum + o.totalAmountPaise, 0),
   );
 
-  private validateOrderForm(group: AbstractControl): ValidationErrors | null {
-    const bags = Math.max(0, Math.trunc(Number(group.get('bags')?.value) || 0));
-    const errors: ValidationErrors = {};
-
-    if (bags > this.ledger.stockOnHandBags()) {
-      errors['exceedsStock'] = true;
-    }
-
-    const mode = group.get('paymentMode')?.value;
-    if (mode === PaymentMode.PARTIAL_PAYMENT) {
-      const ratePaise = rupeesToPaise(group.get('ratePerKgRupees')?.value);
-      const totalPaise = calculateBagTotalPaise(bags, ratePaise);
-      const paidPaise = rupeesToPaise(group.get('paidAmountRupees')?.value);
-      if (totalPaise > 0 && paidPaise >= totalPaise) {
-        errors['partialExceedsTotal'] = true;
-      }
-    }
-
-    return Object.keys(errors).length > 0 ? errors : null;
-  }
-
   openCreateOrderModal(): void {
-    this.orderError.set(null);
-    this.orderForm.reset({
-      date: '2026-12-12',
-      clientId: this.ledger.clients()[0]?.id ?? 'cli-1',
-      bags: Math.min(4, Math.max(1, this.ledger.stockOnHandBags())),
-      ratePerKgRupees: 60,
-      paymentMode: PaymentMode.FULL_PAYMENT,
-      paidAmountRupees: 0,
-      notes: '',
-    });
-    this.showCreateOrderModal.set(true);
-  }
-
-  closeCreateOrderModal(): void {
-    this.showCreateOrderModal.set(false);
-  }
-
-  submitOrder(): void {
-    this.orderError.set(null);
-    if (this.orderForm.invalid) {
-      this.orderForm.markAllAsTouched();
-      return;
-    }
-
-    const v = this.orderForm.getRawValue();
-    const res = this.ledger.addClientOrder({
-      date: v.date!,
-      clientId: v.clientId!,
-      bags: Number(v.bags),
-      ratePerKgPaise: rupeesToPaise(v.ratePerKgRupees),
-      paymentMode: v.paymentMode!,
-      paidAmountPaise: rupeesToPaise(v.paidAmountRupees),
-      notes: v.notes ?? undefined,
-    });
-
-    if (!res.ok) {
-      this.orderError.set(res.error ?? 'Unable to create order.');
-      return;
-    }
-
-    this.closeCreateOrderModal();
+    this.ledger.openCreateOrderModal();
   }
 
   openEditBagsModal(order: ClientOrder): void {
@@ -906,7 +835,7 @@ export class OrdersTabComponent {
     this.orderPaymentError.set(null);
     this.payingOrderId.set(order.id);
     this.orderPaymentForm.reset({
-      date: '2026-12-12',
+      date: getTodayIsoDate(),
       amountRupees: paiseToRupees(order.balanceDuePaise),
       notes: '',
     });
@@ -937,15 +866,26 @@ export class OrdersTabComponent {
     this.closeOrderPaymentModal();
   }
 
+  openDeleteOrderModal(order: ClientOrder): void {
+    this.deletingOrderId.set(order.id);
+  }
+
+  closeDeleteOrderModal(): void {
+    this.deletingOrderId.set(null);
+  }
+
+  confirmDeleteOrder(): void {
+    const order = this.deletingOrder();
+    if (!order) return;
+    this.ledger.deleteClientOrder(order.id);
+    this.closeDeleteOrderModal();
+  }
+
   bagsToKg(bags: number): number {
     return bagsToKg(bags);
   }
 
   formatCurrency(paise: number): string {
     return formatInr(paise);
-  }
-
-  formatMonth(monthKey: string): string {
-    return formatMonthKey(monthKey);
   }
 }

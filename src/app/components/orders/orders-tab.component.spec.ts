@@ -1,0 +1,275 @@
+import { TestBed } from '@angular/core/testing';
+import { describe, expect, it } from 'vitest';
+import { PartyType, PaymentMode } from '../../models/ledger.models';
+import { MockLedgerService } from '../../services/mock-ledger.service';
+import { getTodayIsoDate } from '../../utils/ledger-math.util';
+import { DashboardComponent } from '../dashboard/dashboard.component';
+import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
+import { InventoryTabComponent } from '../inventory/inventory-tab.component';
+import { PartiesTabComponent } from '../parties/parties-tab.component';
+import { WastageTabComponent } from '../wastage/wastage-tab.component';
+import { CreateOrderModalComponent } from './create-order-modal.component';
+import { OrdersTabComponent } from './orders-tab.component';
+
+describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
+  it('hides forms by default across Inventory, Orders, Wastage, and Parties and opens them via header button', async () => {
+    await TestBed.configureTestingModule({
+      imports: [
+        InventoryTabComponent,
+        OrdersTabComponent,
+        WastageTabComponent,
+        PartiesTabComponent,
+      ],
+    }).compileComponents();
+
+    const invFixture = TestBed.createComponent(InventoryTabComponent);
+    invFixture.detectChanges();
+    expect(invFixture.nativeElement.querySelector('form')).toBeNull();
+    invFixture.componentInstance.openAddInventoryModal();
+    invFixture.detectChanges();
+    expect(invFixture.nativeElement.querySelector('form')).not.toBeNull();
+
+    const ordFixture = TestBed.createComponent(OrdersTabComponent);
+    ordFixture.detectChanges();
+    expect(ordFixture.nativeElement.querySelector('form')).toBeNull();
+    ordFixture.componentInstance.openCreateOrderModal();
+    ordFixture.detectChanges();
+    expect(ordFixture.nativeElement.querySelector('form')).not.toBeNull();
+
+    const wstFixture = TestBed.createComponent(WastageTabComponent);
+    wstFixture.detectChanges();
+    expect(wstFixture.nativeElement.querySelector('form')).toBeNull();
+    wstFixture.componentInstance.openWastageModal();
+    wstFixture.detectChanges();
+    expect(wstFixture.nativeElement.querySelector('form')).not.toBeNull();
+
+    const partyFixture = TestBed.createComponent(PartiesTabComponent);
+    partyFixture.detectChanges();
+    expect(partyFixture.nativeElement.querySelector('form')).toBeNull();
+    partyFixture.componentInstance.openAddPartyModal();
+    partyFixture.detectChanges();
+    expect(partyFixture.nativeElement.querySelector('form')).not.toBeNull();
+  });
+
+  it('opens Create Order modal directly on Dashboard without navigating away and sets today date + PARTIAL_PAYMENT defaults', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const dashFixture = TestBed.createComponent(DashboardComponent);
+    dashFixture.detectChanges();
+
+    expect(dashFixture.nativeElement.querySelector('form')).toBeNull();
+
+    const newOrderBtn = Array.from(
+      dashFixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('New Order')) as HTMLButtonElement;
+    expect(newOrderBtn).toBeTruthy();
+
+    newOrderBtn.click();
+    dashFixture.detectChanges();
+
+    expect(ledger.activeTab()).toBe('dashboard');
+    expect(ledger.createOrderModalOpen()).toBe(true);
+    expect(dashFixture.nativeElement.querySelector('form')).not.toBeNull();
+
+    const modalComp = dashFixture.debugElement.children
+      .find((de) => de.componentInstance instanceof CreateOrderModalComponent)
+      ?.componentInstance as CreateOrderModalComponent;
+    expect(modalComp.orderForm.controls.date.value).toBe(getTodayIsoDate());
+    expect(modalComp.orderForm.controls.paymentMode.value).toBe(PaymentMode.PARTIAL_PAYMENT);
+  });
+
+  it('supports searchable client dropdown with "+ Add New Client" first and auto-selects newly saved client', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CreateOrderModalComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.openCreateOrderModal();
+
+    const fixture = TestBed.createComponent(CreateOrderModalComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+
+    comp.toggleClientDropdown();
+    fixture.detectChanges();
+
+    // First option inside dropdown list must be "+ Add New Client"
+    const dropdownButtons = Array.from(
+      fixture.nativeElement.querySelectorAll('.max-h-52 button'),
+    ) as HTMLButtonElement[];
+    expect(dropdownButtons[0]?.textContent).toContain('+ Add New Client');
+
+    // Search filters clients
+    comp.clientSearch.set('Metro');
+    fixture.detectChanges();
+    expect(comp.filteredClients().map((c) => c.name)).toEqual(['Metro Fresh Mart']);
+
+    // Adding a new client auto-selects it
+    comp.openAddClientModal();
+    fixture.detectChanges();
+    expect(comp.showAddClientModal()).toBe(true);
+
+    const createdRes = ledger.saveParty({
+      name: 'Cauvery Provisions',
+      type: PartyType.CLIENT,
+      location: 'Mysuru',
+    });
+    expect(createdRes.ok).toBe(true);
+    comp.onNewClientSaved(createdRes.data!);
+    fixture.detectChanges();
+
+    expect(comp.showAddClientModal()).toBe(false);
+    expect(comp.orderForm.controls.clientId.value).toBe(createdRes.data!.id);
+    expect(comp.selectedClient()?.name).toBe('Cauvery Provisions');
+  });
+
+  it('renders sticky Client first, removes separate Kg/notes/month, and toggles Bags/Kgs in Orders table', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OrdersTabComponent],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(OrdersTabComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers[0]).toBe('Client');
+    expect(headers[1]).toBe('Date');
+    expect(headers).not.toContain('Kg');
+    expect(headers.length).toBe(9);
+
+    const firstTh = el.querySelector('thead th');
+    expect(firstTh?.className).toContain('sticky');
+    expect(firstTh?.className).toContain('left-0');
+
+    // Default unit is Bags; ord-6 has 4 bags = 100 kg
+    expect(el.textContent).toContain('4 bags');
+    expect(el.textContent).not.toContain('4-bag order');
+
+    const kgsButton = Array.from(el.querySelectorAll('thead th button')).find(
+      (btn) => btn.textContent?.trim() === 'Kgs',
+    ) as HTMLButtonElement;
+    expect(kgsButton).toBeTruthy();
+    kgsButton.click();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('100 kg');
+  });
+
+  it('opens delete confirmation modal with order details and deletes order cleanly', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OrdersTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const initialStock = ledger.stockOnHandBags();
+    const fixture = TestBed.createComponent(OrdersTabComponent);
+    fixture.detectChanges();
+
+    const ord6 = ledger.clientOrders().find((o) => o.id === 'ord-6')!;
+    fixture.componentInstance.openDeleteOrderModal(ord6);
+    fixture.detectChanges();
+
+    const modalText = fixture.nativeElement.textContent as string;
+    expect(modalText).toContain('Delete Client Order?');
+    expect(modalText).toContain('Sri Lakshmi Stores');
+    expect(modalText).toContain('4 bags (100 kg)');
+    expect(modalText).toContain('₹6,000.00');
+
+    fixture.componentInstance.confirmDeleteOrder();
+    fixture.detectChanges();
+
+    expect(ledger.clientOrders().find((o) => o.id === 'ord-6')).toBeUndefined();
+    expect(ledger.stockOnHandBags()).toBe(initialStock + 4);
+  });
+
+  it('defaults inventory form to today date & PARTIAL_PAYMENT without Single Source field, and deletes via confirmation modal', async () => {
+    await TestBed.configureTestingModule({
+      imports: [InventoryTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const fixture = TestBed.createComponent(InventoryTabComponent);
+    fixture.detectChanges();
+
+    fixture.componentInstance.openAddInventoryModal();
+    fixture.detectChanges();
+
+    const modalComp = fixture.debugElement.children
+      .find((de) => de.componentInstance instanceof AddInventoryModalComponent)
+      ?.componentInstance as AddInventoryModalComponent;
+    expect(modalComp.inventoryForm.controls.date.value).toBe(getTodayIsoDate());
+    expect(modalComp.inventoryForm.controls.paymentMode.value).toBe(PaymentMode.PARTIAL_PAYMENT);
+    expect(fixture.nativeElement.textContent).not.toContain('Single Source');
+    modalComp.close();
+    fixture.detectChanges();
+
+    const comp = fixture.componentInstance;
+    const inv3 = ledger.inventoryEntries().find((e) => e.id === 'inv-3')!;
+    comp.openDeleteModal(inv3);
+    fixture.detectChanges();
+
+    const modalText = fixture.nativeElement.textContent as string;
+    expect(modalText).toContain('Delete Inventory Batch?');
+    expect(modalText).toContain('30 bags (750 kg)');
+    expect(modalText).toContain('₹39,000.00');
+
+    comp.confirmDelete();
+    fixture.detectChanges();
+
+    expect(ledger.inventoryEntries().find((e) => e.id === 'inv-3')).toBeUndefined();
+  });
+
+  it('renders 4 Dashboard KPIs in 2-col mobile grid, 3 Action & Status cards, no wastage summaries, and opens Add Stock modal directly', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    // 4 KPIs in grid-cols-2 lg:grid-cols-4
+    const kpiGrid = el.querySelector('.grid-cols-2.lg\\:grid-cols-4');
+    expect(kpiGrid).toBeTruthy();
+    expect(kpiGrid?.children.length).toBe(4);
+    expect(fixture.componentInstance.ordersScope()).toBe('TODAY');
+    expect(fixture.componentInstance.salesScope()).toBe('TODAY');
+    expect(el.textContent).toContain('Receivable:');
+
+    // Wastage summary tables removed
+    expect(el.textContent).not.toContain('Monthly Wastage Summary');
+    expect(el.textContent).not.toContain('Client Wastage Summary');
+
+    // Add Stock opens AddInventoryModalComponent directly on Dashboard
+    const addStockBtn = Array.from(
+      el.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Add Stock'))!;
+    addStockBtn.click();
+    fixture.detectChanges();
+    expect(ledger.activeTab()).toBe('dashboard');
+    expect(ledger.addInventoryModalOpen()).toBe(true);
+    ledger.closeAddInventoryModal();
+    fixture.detectChanges();
+
+    // Action & Status has only Today's Orders, Today's Payments Received, Current Stock
+    const actionButtons = Array.from(
+      el.querySelectorAll('.sm\\:grid-cols-3 button') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(actionButtons.length).toBe(3);
+    expect(actionButtons[0]?.textContent).toContain("Today's Orders");
+    expect(actionButtons[1]?.textContent).toContain("Today's Payments Received");
+    expect(actionButtons[2]?.textContent).toContain('Current Stock');
+
+    // Clicking Today's Orders navigates to orders with today's date filter
+    actionButtons[0].click();
+    expect(ledger.activeTab()).toBe('orders');
+    expect(ledger.orderDateFilter()).toBe(getTodayIsoDate());
+  });
+});
