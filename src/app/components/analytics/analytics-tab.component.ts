@@ -304,7 +304,7 @@ interface DonutSegment {
                   cy="90"
                   r="66"
                   fill="none"
-                  stroke="#e2e8f0"
+                  class="stroke-slate-200 dark:stroke-slate-700"
                   stroke-width="22"
                 />
                 @for (seg of productDonutSegments(); track seg.key) {
@@ -455,7 +455,7 @@ interface DonutSegment {
                 [attr.x2]="monthlyChartWidth() - 16"
                 [attr.y1]="tick.y"
                 [attr.y2]="tick.y"
-                stroke="#e2e8f0"
+                class="stroke-slate-200 dark:stroke-slate-700"
                 stroke-dasharray="3 3"
               />
               <text
@@ -513,7 +513,11 @@ interface DonutSegment {
                   y="206"
                   text-anchor="middle"
                   class="text-[11px] font-semibold"
-                  [attr.fill]="ledger.selectedMonth() === m.monthKey ? '#4f46e5' : '#475569'"
+                  [ngClass]="
+                    ledger.selectedMonth() === m.monthKey
+                      ? 'fill-indigo-600 dark:fill-indigo-400'
+                      : 'fill-slate-600 dark:fill-slate-400'
+                  "
                 >
                   {{ m.label }}
                 </text>

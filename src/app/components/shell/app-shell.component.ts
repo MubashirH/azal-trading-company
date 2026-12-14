@@ -12,15 +12,18 @@ import {
   HandCoins,
   LayoutDashboard,
   LucideAngularModule,
+  Moon,
   Package,
   Recycle,
   RotateCcw,
   ShoppingCart,
+  Sun,
   Wallet,
   X,
 } from 'lucide-angular';
 import { LedgerTab } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
+import { ThemeService } from '../../services/theme.service';
 import { formatInr, formatMonthKey } from '../../utils/ledger-math.util';
 import { AnalyticsTabComponent } from '../analytics/analytics-tab.component';
 import { CollectionTabComponent } from '../collection/collection-tab.component';
@@ -280,6 +283,24 @@ interface NavItem {
               </select>
             </div>
 
+            <!-- Theme Switcher (Light / Dark) -->
+            <button
+              type="button"
+              (click)="themeService.toggleTheme()"
+              [attr.aria-label]="themeService.isDark() ? 'Switch to light theme' : 'Switch to dark theme'"
+              [attr.aria-pressed]="themeService.isDark()"
+              [title]="themeService.isDark() ? 'Switch to light theme' : 'Switch to dark theme'"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-[0.98]"
+            >
+              @if (themeService.isDark()) {
+                <lucide-icon [img]="SunIcon" class="h-3.5 w-3.5 text-amber-500" />
+                <span class="hidden sm:inline">Light</span>
+              } @else {
+                <lucide-icon [img]="MoonIcon" class="h-3.5 w-3.5 text-indigo-600" />
+                <span class="hidden sm:inline">Dark</span>
+              }
+            </button>
+
             <!-- Clear Ledger Data -->
             <button
               type="button"
@@ -438,7 +459,7 @@ interface NavItem {
       <!-- Toast Feedback Banner -->
       @if (ledger.toast(); as t) {
         <div
-          class="fixed right-4 bottom-20 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg md:bottom-6"
+          class="app-toast fixed right-4 bottom-20 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg md:bottom-6"
           [ngClass]="{
             'border-emerald-200 bg-emerald-50 text-emerald-900': t.type === 'success',
             'border-amber-200 bg-amber-50 text-amber-900': t.type === 'warning',
@@ -464,9 +485,12 @@ interface NavItem {
 })
 export class AppShellComponent {
   readonly ledger = inject(MockLedgerService);
+  readonly themeService = inject(ThemeService);
 
   readonly PackageIcon = Package;
   readonly CalendarIcon = Calendar;
+  readonly MoonIcon = Moon;
+  readonly SunIcon = Sun;
   readonly RotateCcwIcon = RotateCcw;
   readonly WalletIcon = Wallet;
   readonly MoreIcon = Ellipsis;
