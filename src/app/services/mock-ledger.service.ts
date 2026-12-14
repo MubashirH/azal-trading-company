@@ -910,6 +910,137 @@ export class MockLedgerService {
     return { ok: true, data: newOrder };
   }
 
+  addClientOrdersBatch(input: {
+    date: string;
+    clientId: string;
+    items: { productType: ProductType; bags: number; ratePerKgPaise: number }[];
+    paymentMode: PaymentMode;
+    paidAmountPaise: number;
+    notes?: string;
+  }): ActionResult<ClientOrder[]> {
+    const activeItems = input.items
+      .map((item) => ({
+        productType: item.productType,
+        bags: Math.trunc(item.bags || 0),
+        ratePerKgPaise: Math.trunc(item.ratePerKgPaise || 0),
+      }))
+      .filter((item) => item.bags > 0);
+
+    if (activeItems.length === 0) {
+      return { ok: false, error: 'Enter at least 1 bag for at least one product type.' };
+    }
+
+    // Validate stock and rate atomically per product type
+    const requestedByProduct = new Map<ProductType, number>();
+    for (const item of activeItems) {
+      if (item.ratePerKgPaise <= 0) {
+        return {
+          ok: false,
+          error: `Rate per kg for ${item.productType} must be greater than ₹0.00.`,
+        };
+      }
+      requestedByProduct.set(
+        item.productType,
+        (requestedByProduct.get(item.productType) ?? 0) + item.bags,
+      );
+    }
+
+    for (const [pt, reqBags] of requestedByProduct.entries()) {
+      const available = this.getProductStockBags(pt);
+      if (reqBags > available) {
+        return {
+          ok: false,
+          error: `Insufficient ${pt} stock: requested ${reqBags} bags, only ${available} bags on hand.`,
+        };
+      }
+    }
+
+    const lineTotals = activeItems.map((item) =>
+      calculateBagTotalPaise(item.bags, item.ratePerKgPaise),
+    );
+    const grandTotalPaise = lineTotals.reduce((sum, t) => sum + t, 0);
+
+    if (
+      input.paymentMode === PaymentMode.PARTIAL_PAYMENT &&
+      (input.paidAmountPaise < 0 || input.paidAmountPaise >= grandTotalPaise)
+    ) {
+      return {
+        ok: false,
+        error: 'Partial payment must be at least ₹0.00 and strictly less than grand total.',
+      };
+    }
+
+    const monthKey = dateToMonthKey(input.date);
+    const now = new Date().toISOString();
+    let remainingPaid =
+      input.paymentMode === PaymentMode.FULL_PAYMENT
+        ? grandTotalPaise
+        : Math.max(0, Math.trunc(input.paidAmountPaise));
+
+    const createdOrders: ClientOrder[] = [];
+    const createdPayments: PaymentRecord[] = [];
+
+    for (let i = 0; i < activeItems.length; i += 1) {
+      const item = activeItems[i];
+      const totalAmountPaise = lineTotals[i];
+      const linePaid =
+        input.paymentMode === PaymentMode.FULL_PAYMENT
+          ? totalAmountPaise
+          : Math.min(remainingPaid, totalAmountPaise);
+      remainingPaid -= linePaid;
+
+      const id = this.nextId('ord');
+      const newOrder: ClientOrder = {
+        id,
+        date: input.date,
+        monthKey,
+        clientId: input.clientId,
+        productType: item.productType,
+        bags: item.bags,
+        originalBags: item.bags,
+        ratePerKgPaise: item.ratePerKgPaise,
+        totalAmountPaise,
+        paymentMode: input.paymentMode,
+        paidAmountPaise: linePaid,
+        balanceDuePaise: Math.max(0, totalAmountPaise - linePaid),
+        overpaymentPaise: 0,
+        notes: input.notes?.trim() || undefined,
+        createdAt: now,
+      };
+      createdOrders.push(newOrder);
+
+      if (linePaid > 0) {
+        createdPayments.push({
+          id: this.nextId('pay'),
+          date: input.date,
+          monthKey,
+          targetType: 'ORDER',
+          targetId: id,
+          partyId: input.clientId,
+          amountPaise: linePaid,
+          notes:
+            input.paymentMode === PaymentMode.FULL_PAYMENT
+              ? 'Full payment with order'
+              : 'Initial partial payment with order',
+          createdAt: now,
+        });
+      }
+    }
+
+    this.clientOrders.update((list) => [...createdOrders, ...list]);
+    if (createdPayments.length > 0) {
+      this.paymentRecords.update((list) => [...createdPayments, ...list]);
+    }
+
+    const totalBags = activeItems.reduce((s, i) => s + i.bags, 0);
+    const summaryLabel =
+      createdOrders.length === 1
+        ? `Created ${createdOrders[0].productType} order for ${totalBags} bags (${bagsToKg(totalBags)} kg).`
+        : `Created ${createdOrders.length} product order lines (${totalBags} bags • ${bagsToKg(totalBags)} kg).`;
+    this.showToast(summaryLabel);
+    return { ok: true, data: createdOrders };
+  }
+
   deleteClientOrder(orderId: string): ActionResult {
     const order = this.clientOrders().find((o) => o.id === orderId);
     if (!order) {

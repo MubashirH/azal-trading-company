@@ -279,4 +279,95 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(ledger.activeTab()).toBe('orders');
     expect(ledger.orderDateFilter()).toBe(getTodayIsoDate());
   });
+
+  it('renders separate bags & rate inputs for all product types, validates per-product stock/rates, and submits multi-product orders', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CreateOrderModalComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const initialRasiStock = ledger.getProductStockBags(ProductType.RASI);
+    const initialBestRasiStock = ledger.getProductStockBags(ProductType.BEST_RASI);
+    const initialMediumStock = ledger.getProductStockBags(ProductType.MEDIUM);
+    const initialOrderCount = ledger.clientOrders().length;
+
+    ledger.openCreateOrderModal();
+    const fixture = TestBed.createComponent(CreateOrderModalComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // All 4 product types have their own dedicated bags & rate inputs (no single product select)
+    const productRows = el.querySelectorAll('[data-product-row]');
+    expect(productRows.length).toBe(PRODUCT_TYPES.length);
+    for (const pt of PRODUCT_TYPES) {
+      expect(el.querySelector(`input[aria-label="${pt} bags"]`)).not.toBeNull();
+      expect(el.querySelector(`input[aria-label="${pt} rate per kg"]`)).not.toBeNull();
+    }
+
+    // Initially invalid until at least 1 product has bags entered
+    expect(comp.orderForm.invalid).toBe(true);
+    expect(comp.orderForm.hasError('noProductsSelected')).toBe(true);
+
+    // Entering bags without a rate triggers missingRate validation
+    const rasiRow = comp.getProductLineControl(ProductType.RASI);
+    rasiRow.controls.bags.setValue(2);
+    fixture.detectChanges();
+    expect(comp.orderForm.hasError('invalidRate')).toBe(true);
+    expect(el.textContent).toContain('Enter rate (₹/kg) for Rasi.');
+
+    // Exceeding a specific product's available stock triggers per-product exceedsStock error
+    const mediumRow = comp.getProductLineControl(ProductType.MEDIUM);
+    mediumRow.controls.bags.setValue(initialMediumStock + 1);
+    mediumRow.controls.ratePerKgRupees.setValue(60);
+    fixture.detectChanges();
+    expect(comp.orderForm.hasError('exceedsStock')).toBe(true);
+    expect(el.textContent).toContain(`Only ${initialMediumStock} Medium bags available in stock.`);
+
+    // Clear Medium, enter valid Rasi (2 bags @ ₹62.50/kg = ₹3,125) and Best Rasi (3 bags @ ₹70/kg = ₹5,250)
+    mediumRow.controls.bags.setValue(null);
+    mediumRow.controls.ratePerKgRupees.setValue(null);
+    rasiRow.controls.ratePerKgRupees.setValue(62.5);
+
+    const bestRasiRow = comp.getProductLineControl(ProductType.BEST_RASI);
+    bestRasiRow.controls.bags.setValue(3);
+    bestRasiRow.controls.ratePerKgRupees.setValue(70);
+
+    comp.orderForm.controls.paymentMode.setValue(PaymentMode.PARTIAL_PAYMENT);
+    comp.orderForm.controls.paidAmountRupees.setValue(4000);
+    fixture.detectChanges();
+
+    expect(comp.orderForm.valid).toBe(true);
+    expect(comp.liveOrderPreview().activeProductCount).toBe(2);
+    expect(comp.liveOrderPreview().totalBags).toBe(5);
+    expect(comp.liveOrderPreview().totalKg).toBe(125);
+    expect(comp.liveOrderPreview().totalPaise).toBe(837_500);
+    expect(comp.liveOrderPreview().paidPaise).toBe(400_000);
+    expect(comp.liveOrderPreview().balancePaise).toBe(437_500);
+
+    // Submit batch order
+    comp.submitOrder();
+    fixture.detectChanges();
+
+    expect(ledger.createOrderModalOpen()).toBe(false);
+    expect(ledger.clientOrders().length).toBe(initialOrderCount + 2);
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock - 2);
+    expect(ledger.getProductStockBags(ProductType.BEST_RASI)).toBe(initialBestRasiStock - 3);
+
+    const createdRasi = ledger.clientOrders()[0];
+    const createdBestRasi = ledger.clientOrders()[1];
+    expect(createdRasi.productType).toBe(ProductType.RASI);
+    expect(createdRasi.bags).toBe(2);
+    expect(createdRasi.ratePerKgPaise).toBe(6250);
+    expect(createdRasi.totalAmountPaise).toBe(312_500);
+    expect(createdRasi.paidAmountPaise).toBe(312_500);
+    expect(createdRasi.balanceDuePaise).toBe(0);
+
+    expect(createdBestRasi.productType).toBe(ProductType.BEST_RASI);
+    expect(createdBestRasi.bags).toBe(3);
+    expect(createdBestRasi.ratePerKgPaise).toBe(7000);
+    expect(createdBestRasi.totalAmountPaise).toBe(525_000);
+    expect(createdBestRasi.paidAmountPaise).toBe(87_500);
+    expect(createdBestRasi.balanceDuePaise).toBe(437_500);
+  });
 });

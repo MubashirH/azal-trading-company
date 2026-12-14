@@ -3,7 +3,10 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   AbstractControl,
+  FormArray,
   FormBuilder,
+  FormControl,
+  FormGroup,
   FormsModule,
   ReactiveFormsModule,
   ValidationErrors,
@@ -27,9 +30,30 @@ import {
   calculateSettlementAmounts,
   formatInr,
   getTodayIsoDate,
+  paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { productStyle } from '../../utils/product-style.util';
 import { PartyFormModalComponent } from '../parties/party-form-modal.component';
+
+export type ProductOrderLineForm = FormGroup<{
+  productType: FormControl<ProductType>;
+  bags: FormControl<number | null>;
+  ratePerKgRupees: FormControl<number | null>;
+}>;
+
+interface ProductLinePreview {
+  productType: ProductType;
+  bags: number;
+  kg: number;
+  ratePaise: number;
+  totalPaise: number;
+  stockBags: number;
+  isActive: boolean;
+  invalidBags: boolean;
+  exceedsStock: boolean;
+  missingRate: boolean;
+}
 
 @Component({
   selector: 'app-create-order-modal',
@@ -53,13 +77,15 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
         >
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div class="flex items-center gap-2">
-              <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4 text-indigo-600" />
+              <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4" />
+              </div>
               <div>
                 <h3 class="text-base font-semibold text-slate-900">
                   Create Client Order (25 kg Bags)
                 </h3>
                 <p class="text-xs text-slate-500">
-                  Available Stock: {{ ledger.stockOnHandBags() }} bags ({{
+                  Total Available Stock: {{ ledger.stockOnHandBags() }} bags ({{
                     ledger.stockOnHandKg() | number
                   }}
                   kg)
@@ -76,6 +102,7 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
           </div>
 
           <form [formGroup]="orderForm" (ngSubmit)="submitOrder()" class="mt-4 space-y-4">
+            <!-- Order Date & Client -->
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <!-- Date (Defaults to Today) -->
               <div>
@@ -169,53 +196,146 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
                   </div>
                 }
               </div>
+            </div>
 
-              <!-- Product Type -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Product Type</label>
-                <select
-                  formControlName="productType"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                >
-                  @for (pt of PRODUCT_TYPES; track pt) {
-                    <option [value]="pt">
-                      {{ pt }} ({{ ledger.getProductStockBags(pt) }} bags)
-                    </option>
-                  }
-                </select>
-              </div>
-
-              <!-- Bags -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">
-                  Bags (max {{ selectedProductStock() }})
+            <!-- Per-Product Bags & Rate Inputs -->
+            <div formArrayName="products" class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label class="text-xs font-semibold text-slate-800">
+                  Products — Bags &amp; Rate (₹ per kg)
                 </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  formControlName="bags"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-                @if (orderForm.hasError('exceedsStock')) {
-                  <p class="mt-1 text-xs text-rose-600">
-                    Only {{ selectedProductStock() }} {{ orderFormVal()?.productType }} bags available in stock.
-                  </p>
+                @if (liveOrderPreview().activeProductCount > 0) {
+                  <span
+                    class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 tabular-nums"
+                  >
+                    {{ liveOrderPreview().activeProductCount }}
+                    {{ liveOrderPreview().activeProductCount === 1 ? 'product' : 'products' }}
+                    · {{ liveOrderPreview().totalBags }}
+                    {{ liveOrderPreview().totalBags === 1 ? 'bag' : 'bags' }}
+                  </span>
+                } @else {
+                  <span class="text-[11px] text-slate-500">
+                    Enter bags &amp; rate for 1 or more products
+                  </span>
                 }
               </div>
 
-              <!-- Rate per kg -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Rate (₹ per kg)</label>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  formControlName="ratePerKgRupees"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-              </div>
+              <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                @for (lineCtrl of productLineControls; track lineCtrl.controls.productType.value; let i = $index) {
+                  @let pt = lineCtrl.controls.productType.value;
+                  @let style = getProductStyle(pt);
+                  @let preview = liveOrderPreview().lines[i];
+                  <div
+                    [formGroupName]="i"
+                    [attr.data-product-row]="pt"
+                    class="rounded-xl border p-3 transition"
+                    [ngClass]="
+                      preview.invalidBags || preview.exceedsStock || preview.missingRate
+                        ? 'border-rose-300 bg-rose-50/40'
+                        : preview.isActive
+                          ? 'border-indigo-300 bg-indigo-50/25 shadow-2xs'
+                          : 'border-slate-200 bg-white'
+                    "
+                  >
+                    <!-- Product Row Header -->
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex min-w-0 items-center gap-2">
+                        <div
+                          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                          [ngClass]="style.iconBox"
+                        >
+                          <lucide-icon [img]="style.icon" class="h-3.5 w-3.5" />
+                        </div>
+                        <div class="min-w-0">
+                          <p class="truncate text-xs font-semibold text-slate-900">{{ pt }}</p>
+                          <p
+                            class="text-[11px] tabular-nums"
+                            [ngClass]="preview.stockBags > 0 ? 'text-slate-500' : 'text-rose-600 font-medium'"
+                          >
+                            {{ preview.stockBags }} {{ preview.stockBags === 1 ? 'bag' : 'bags' }} in stock
+                          </p>
+                        </div>
+                      </div>
 
+                      <div class="shrink-0 text-right tabular-nums">
+                        @if (preview.isActive && preview.totalPaise > 0) {
+                          <p class="text-xs font-bold text-slate-900">
+                            {{ formatCurrency(preview.totalPaise) }}
+                          </p>
+                          <p class="text-[10px] text-slate-500">{{ preview.kg | number }} kg</p>
+                        } @else if (preview.isActive) {
+                          <p class="text-[11px] font-medium text-amber-700">{{ preview.kg | number }} kg</p>
+                        } @else {
+                          <span class="text-[11px] text-slate-400">—</span>
+                        }
+                      </div>
+                    </div>
+
+                    <!-- Bags & Rate Inputs -->
+                    <div class="mt-2.5 grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          [attr.for]="'order-bags-' + i"
+                          class="mb-1 block text-[11px] font-medium text-slate-600"
+                        >
+                          Bags
+                        </label>
+                        <input
+                          [id]="'order-bags-' + i"
+                          type="number"
+                          min="0"
+                          step="1"
+                          inputmode="numeric"
+                          placeholder="0"
+                          formControlName="bags"
+                          [attr.aria-label]="pt + ' bags'"
+                          class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          [attr.for]="'order-rate-' + i"
+                          class="mb-1 block text-[11px] font-medium text-slate-600"
+                        >
+                          Rate (₹/kg)
+                        </label>
+                        <input
+                          [id]="'order-rate-' + i"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          inputmode="decimal"
+                          [placeholder]="getSuggestedRatePlaceholder(pt)"
+                          formControlName="ratePerKgRupees"
+                          [attr.aria-label]="pt + ' rate per kg'"
+                          class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Inline Product Validation -->
+                    @if (preview.invalidBags) {
+                      <p class="mt-1.5 text-[11px] font-medium text-rose-600">
+                        Enter a whole number of bags (0 or more).
+                      </p>
+                    } @else if (preview.exceedsStock) {
+                      <p class="mt-1.5 text-[11px] font-medium text-rose-600">
+                        Only {{ preview.stockBags }} {{ pt }} bags available in stock.
+                      </p>
+                    }
+                    @if (preview.missingRate) {
+                      <p class="mt-1 text-[11px] font-medium text-rose-600">
+                        Enter rate (₹/kg) for {{ pt }}.
+                      </p>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+
+            <!-- Settlement Mode & Initial Partial Payment -->
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <!-- Settlement Mode (Defaults to PARTIAL_PAYMENT) -->
               <div>
                 <label class="mb-1 block text-xs font-medium text-slate-700">Settlement Mode</label>
@@ -237,6 +357,7 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
                     type="number"
                     min="0"
                     step="0.01"
+                    inputmode="decimal"
                     formControlName="paidAmountRupees"
                     class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
                   />
@@ -261,18 +382,18 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
               />
             </div>
 
-            <!-- Live Calculation Preview -->
+            <!-- Live Combined Calculation Preview -->
             <div
               class="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 text-xs sm:grid-cols-5"
             >
               <div>
                 <span class="block text-slate-500">Order Weight</span>
                 <span class="mt-0.5 block font-semibold text-slate-900 tabular-nums">
-                  {{ liveOrderPreview().kg | number }} kg
+                  {{ liveOrderPreview().totalBags }} bags ({{ liveOrderPreview().totalKg | number }} kg)
                 </span>
               </div>
               <div>
-                <span class="block text-slate-500">Total</span>
+                <span class="block text-slate-500">Grand Total</span>
                 <span class="mt-0.5 block font-bold text-slate-900 tabular-nums">
                   {{ formatCurrency(liveOrderPreview().totalPaise) }}
                 </span>
@@ -297,7 +418,7 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
               <div>
                 <span class="block text-slate-500">Stock After</span>
                 <span class="mt-0.5 block font-medium text-indigo-700 tabular-nums">
-                  {{ liveOrderPreview().remainingStock }} bags
+                  {{ liveOrderPreview().remainingTotalStock }} bags
                 </span>
               </div>
             </div>
@@ -320,7 +441,11 @@ import { PartyFormModalComponent } from '../parties/party-form-modal.component';
                 class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4" />
-                Create Client Order
+                @if (liveOrderPreview().activeProductCount > 1) {
+                  Create Order ({{ liveOrderPreview().activeProductCount }} Products)
+                } @else {
+                  Create Client Order
+                }
               </button>
             </div>
           </form>
@@ -359,9 +484,9 @@ export class CreateOrderModalComponent {
     {
       date: [getTodayIsoDate(), Validators.required],
       clientId: ['cli-1', Validators.required],
-      productType: [ProductType.RASI as ProductType, Validators.required],
-      bags: [4, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
-      ratePerKgRupees: [60, [Validators.required, Validators.min(0.01)]],
+      products: this.fb.array<ProductOrderLineForm>(
+        PRODUCT_TYPES.map((pt) => this.createProductLineGroup(pt)),
+      ),
       paymentMode: [PaymentMode.PARTIAL_PAYMENT as PaymentMode, Validators.required],
       paidAmountRupees: [0, [Validators.min(0)]],
       notes: [''],
@@ -373,10 +498,14 @@ export class CreateOrderModalComponent {
     initialValue: this.orderForm.getRawValue(),
   });
 
-  readonly selectedProductStock = computed<number>(() => {
-    const pt = this.orderFormVal()?.productType ?? ProductType.RASI;
-    return this.ledger.getProductStockBags(pt);
-  });
+  get productLineControls(): ProductOrderLineForm[] {
+    return this.orderForm.controls.products.controls;
+  }
+
+  getProductLineControl(productType: ProductType): ProductOrderLineForm {
+    const idx = PRODUCT_TYPES.indexOf(productType);
+    return this.orderForm.controls.products.at(idx >= 0 ? idx : 0);
+  }
 
   readonly selectedClient = computed<Party | null>(() => {
     const id = this.orderFormVal()?.clientId;
@@ -396,20 +525,55 @@ export class CreateOrderModalComponent {
 
   readonly liveOrderPreview = computed(() => {
     const val = this.orderFormVal();
-    const bags = Math.max(0, Math.trunc(Number(val?.bags) || 0));
-    const ratePaise = rupeesToPaise(val?.ratePerKgRupees);
-    const totalPaise = calculateBagTotalPaise(bags, ratePaise);
+    const stockMap = this.ledger.stockBagsByProduct();
+    const rawLines = val?.products ?? [];
+
+    const lines: ProductLinePreview[] = PRODUCT_TYPES.map((pt, idx) => {
+      const row = rawLines[idx];
+      const stockBags = stockMap[pt] ?? 0;
+      const rawBags = row?.bags;
+      const isEmptyBags = rawBags === null || rawBags === undefined || (rawBags as unknown) === '';
+      const parsedBags = isEmptyBags ? 0 : Number(rawBags);
+      const invalidBags =
+        !isEmptyBags &&
+        (!Number.isFinite(parsedBags) || !Number.isInteger(parsedBags) || parsedBags < 0);
+      const bags = !invalidBags && parsedBags > 0 ? parsedBags : 0;
+      const isActive = bags > 0;
+      const ratePaise = rupeesToPaise(row?.ratePerKgRupees);
+      const missingRate = isActive && ratePaise <= 0;
+      const exceedsStock = isActive && bags > stockBags;
+      const totalPaise = isActive && ratePaise > 0 ? calculateBagTotalPaise(bags, ratePaise) : 0;
+
+      return {
+        productType: pt,
+        bags,
+        kg: bagsToKg(bags),
+        ratePaise,
+        totalPaise,
+        stockBags,
+        isActive,
+        invalidBags,
+        exceedsStock,
+        missingRate,
+      };
+    });
+
+    const activeProductCount = lines.filter((l) => l.isActive).length;
+    const totalBags = lines.reduce((sum, l) => sum + l.bags, 0);
+    const totalPaise = lines.reduce((sum, l) => sum + l.totalPaise, 0);
     const mode = val?.paymentMode ?? PaymentMode.PARTIAL_PAYMENT;
     const partialPaise = rupeesToPaise(val?.paidAmountRupees);
     const settlement = calculateSettlementAmounts(totalPaise, mode, partialPaise);
 
     return {
-      bags,
-      kg: bagsToKg(bags),
+      lines,
+      activeProductCount,
+      totalBags,
+      totalKg: bagsToKg(totalBags),
       totalPaise,
       paidPaise: settlement.paidAmountPaise,
       balancePaise: settlement.balanceDuePaise,
-      remainingStock: this.selectedProductStock() - bags,
+      remainingTotalStock: this.ledger.stockOnHandBags() - totalBags,
     };
   });
 
@@ -425,44 +589,110 @@ export class CreateOrderModalComponent {
     });
   }
 
+  private createProductLineGroup(productType: ProductType): ProductOrderLineForm {
+    return this.fb.group({
+      productType: this.fb.nonNullable.control<ProductType>(productType),
+      bags: this.fb.control<number | null>(null, [Validators.min(0)]),
+      ratePerKgRupees: this.fb.control<number | null>(null, [Validators.min(0)]),
+    });
+  }
+
   private resetFormForNewOrder(): void {
     this.orderError.set(null);
     this.clientDropdownOpen.set(false);
     this.clientSearch.set('');
-    const defaultProduct = ProductType.RASI;
-    const stock = Math.max(1, this.ledger.getProductStockBags(defaultProduct));
     this.orderForm.reset({
       date: getTodayIsoDate(),
       clientId: this.ledger.clients()[0]?.id ?? '',
-      productType: defaultProduct,
-      bags: Math.min(4, stock),
-      ratePerKgRupees: 60,
+      products: PRODUCT_TYPES.map((pt) => ({
+        productType: pt,
+        bags: null,
+        ratePerKgRupees: null,
+      })),
       paymentMode: PaymentMode.PARTIAL_PAYMENT,
       paidAmountRupees: 0,
       notes: '',
     });
+    this.orderForm.updateValueAndValidity();
   }
 
   private validateOrderForm(group: AbstractControl): ValidationErrors | null {
-    const bags = Math.max(0, Math.trunc(Number(group.get('bags')?.value) || 0));
-    const pt = (group.get('productType')?.value as ProductType) ?? ProductType.RASI;
+    const productsCtrl = group.get('products') as FormArray<ProductOrderLineForm> | null;
+    const lines = productsCtrl ? productsCtrl.getRawValue() : [];
     const errors: ValidationErrors = {};
 
-    if (bags > this.ledger.getProductStockBags(pt)) {
-      errors['exceedsStock'] = true;
+    let activeCount = 0;
+    let grandTotalPaise = 0;
+    const invalidBagsProducts: ProductType[] = [];
+    const exceedsStockProducts: ProductType[] = [];
+    const invalidRateProducts: ProductType[] = [];
+
+    for (const line of lines) {
+      const pt = line.productType;
+      const rawBags = line.bags;
+      const isEmptyBags = rawBags === null || rawBags === undefined || (rawBags as unknown) === '';
+      if (isEmptyBags) {
+        continue;
+      }
+
+      const numBags = Number(rawBags);
+      if (!Number.isFinite(numBags) || !Number.isInteger(numBags) || numBags < 0) {
+        invalidBagsProducts.push(pt);
+        continue;
+      }
+
+      if (numBags === 0) {
+        continue;
+      }
+
+      activeCount += 1;
+      const available = this.ledger.getProductStockBags(pt);
+      if (numBags > available) {
+        exceedsStockProducts.push(pt);
+      }
+
+      const ratePaise = rupeesToPaise(line.ratePerKgRupees);
+      if (ratePaise <= 0) {
+        invalidRateProducts.push(pt);
+      } else {
+        grandTotalPaise += calculateBagTotalPaise(numBags, ratePaise);
+      }
+    }
+
+    if (activeCount === 0 && invalidBagsProducts.length === 0) {
+      errors['noProductsSelected'] = true;
+    }
+    if (invalidBagsProducts.length > 0) {
+      errors['invalidBags'] = invalidBagsProducts;
+    }
+    if (exceedsStockProducts.length > 0) {
+      errors['exceedsStock'] = exceedsStockProducts;
+    }
+    if (invalidRateProducts.length > 0) {
+      errors['invalidRate'] = invalidRateProducts;
     }
 
     const mode = group.get('paymentMode')?.value;
     if (mode === PaymentMode.PARTIAL_PAYMENT) {
-      const ratePaise = rupeesToPaise(group.get('ratePerKgRupees')?.value);
-      const totalPaise = calculateBagTotalPaise(bags, ratePaise);
       const paidPaise = rupeesToPaise(group.get('paidAmountRupees')?.value);
-      if (totalPaise > 0 && paidPaise >= totalPaise) {
+      if (grandTotalPaise > 0 && paidPaise >= grandTotalPaise) {
         errors['partialExceedsTotal'] = true;
       }
     }
 
     return Object.keys(errors).length > 0 ? errors : null;
+  }
+
+  getProductStyle(pt: ProductType) {
+    return productStyle(pt);
+  }
+
+  getSuggestedRatePlaceholder(pt: ProductType): string {
+    const latestOrder = this.ledger
+      .clientOrders()
+      .filter((o) => o.productType === pt)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    return latestOrder ? paiseToRupees(latestOrder.ratePerKgPaise).toFixed(2) : '60.00';
   }
 
   toggleClientDropdown(): void {
@@ -502,12 +732,18 @@ export class CreateOrderModalComponent {
     }
 
     const v = this.orderForm.getRawValue();
-    const res = this.ledger.addClientOrder({
+    const items = v.products
+      .filter((line) => Number(line.bags) > 0)
+      .map((line) => ({
+        productType: line.productType,
+        bags: Math.trunc(Number(line.bags)),
+        ratePerKgPaise: rupeesToPaise(line.ratePerKgRupees),
+      }));
+
+    const res = this.ledger.addClientOrdersBatch({
       date: v.date!,
       clientId: v.clientId!,
-      productType: v.productType!,
-      bags: Number(v.bags),
-      ratePerKgPaise: rupeesToPaise(v.ratePerKgRupees),
+      items,
       paymentMode: v.paymentMode!,
       paidAmountPaise: rupeesToPaise(v.paidAmountRupees),
       notes: v.notes ?? undefined,
