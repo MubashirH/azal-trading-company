@@ -137,8 +137,12 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(headers[2]).toBe('Product');
     expect(headers[5]).toBe('Total');
     expect(headers[6]).toBe('Order Total');
+    expect(headers[7]).toBe('Status');
+    expect(headers[8]).toBe('Actions');
     expect(headers).not.toContain('Kg');
-    expect(headers.length).toBe(11);
+    expect(headers).not.toContain('Paid');
+    expect(headers).not.toContain('Balance / Credit');
+    expect(headers.length).toBe(9);
 
     const firstTh = el.querySelector('thead th');
     expect(firstTh?.className).toContain('sticky');
@@ -420,9 +424,9 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     const rows = Array.from(groupTbody!.querySelectorAll('tr'));
     expect(rows.length).toBe(2);
 
-    // Row 1 has all 11 cells with rowspan=2 on Client, Date, Order Total, Paid, Balance, Status, Actions
+    // Row 1 has all 9 cells with rowspan=2 on Client, Date, Order Total, Status, Actions
     const row1Cells = Array.from(rows[0].querySelectorAll('td'));
-    expect(row1Cells.length).toBe(11);
+    expect(row1Cells.length).toBe(9);
     expect(row1Cells[0].getAttribute('rowspan')).toBe('2'); // Client
     expect(row1Cells[0].textContent).toContain('Annapurna Traders');
     expect(row1Cells[1].getAttribute('rowspan')).toBe('2'); // Date
@@ -431,13 +435,9 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(row1Cells[5].textContent).toContain('₹3,125.00'); // Line Total 1
     expect(row1Cells[6].getAttribute('rowspan')).toBe('2'); // Accumulated Order Total
     expect(row1Cells[6].textContent).toContain('₹8,375.00');
-    expect(row1Cells[7].getAttribute('rowspan')).toBe('2'); // Paid
-    expect(row1Cells[7].textContent).toContain('₹4,000.00');
-    expect(row1Cells[8].getAttribute('rowspan')).toBe('2'); // Balance Due
-    expect(row1Cells[8].textContent).toContain('₹4,375.00');
-    expect(row1Cells[9].getAttribute('rowspan')).toBe('2'); // Status
-    expect(row1Cells[9].textContent).toContain('PARTIAL');
-    expect(row1Cells[10].getAttribute('rowspan')).toBe('2'); // Actions
+    expect(row1Cells[7].getAttribute('rowspan')).toBe('2'); // Status
+    expect(row1Cells[7].textContent).toContain('PARTIAL');
+    expect(row1Cells[8].getAttribute('rowspan')).toBe('2'); // Actions
 
     // Row 2 has only the 4 per-product cells: Product, Bags/Kgs, Rate/kg, Line Total
     const row2Cells = Array.from(rows[1].querySelectorAll('td'));

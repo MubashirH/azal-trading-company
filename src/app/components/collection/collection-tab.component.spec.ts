@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import { OrdersTabComponent } from '../orders/orders-tab.component';
+import { AppShellComponent } from '../shell/app-shell.component';
 import { CollectionTabComponent } from './collection-tab.component';
 
 describe('CollectionTabComponent & moved collection workflow', () => {
@@ -57,5 +58,34 @@ describe('CollectionTabComponent & moved collection workflow', () => {
       fixture.nativeElement.querySelectorAll('tbody button') as NodeListOf<HTMLButtonElement>,
     ).map((b) => b.textContent?.trim());
     expect(rowButtons).not.toContain('Pay');
+  });
+
+  it('navigates directly to Collection and opens the client collection modal when clicking a Status badge in Orders', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppShellComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
+    ledger.setTab('orders');
+
+    const fixture = TestBed.createComponent(AppShellComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    const statusBtn = el.querySelector(
+      'button[aria-label="Open collection for Annapurna Traders"]',
+    ) as HTMLButtonElement;
+    expect(statusBtn).not.toBeNull();
+
+    statusBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(ledger.activeTab()).toBe('collection');
+    expect(ledger.pendingCollectionClientId()).toBeNull();
+    expect(el.textContent).toContain('Update Collection — Annapurna Traders');
+    expect(el.textContent).toContain('₹7,000.00');
   });
 });

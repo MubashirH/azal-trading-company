@@ -233,8 +233,6 @@ export type EditOrderBagLineForm = FormGroup<{
                 <th class="border-l border-slate-200/70 px-2.5 py-2.5 text-right whitespace-nowrap sm:px-4 sm:py-3">
                   Order Total
                 </th>
-                <th class="px-2.5 py-2.5 text-right whitespace-nowrap sm:px-4 sm:py-3">Paid</th>
-                <th class="px-2.5 py-2.5 text-right whitespace-nowrap sm:px-4 sm:py-3">Balance / Credit</th>
                 <th class="px-2.5 py-2.5 whitespace-nowrap sm:px-4 sm:py-3">Status</th>
                 <th class="px-2.5 py-2.5 text-right whitespace-nowrap sm:px-4 sm:py-3">Actions</th>
               </tr>
@@ -360,59 +358,36 @@ export type EditOrderBagLineForm = FormGroup<{
                         }
                       </td>
 
-                      <!-- Accumulated Paid -->
-                      <td
-                        [attr.rowspan]="group.lines.length"
-                        class="whitespace-nowrap px-2.5 py-2.5 text-right align-middle text-emerald-700 tabular-nums sm:px-4 sm:py-3"
-                      >
-                        {{ formatCurrency(group.paidAmountPaise) }}
-                      </td>
-
-                      <!-- Accumulated Balance / Credit -->
-                      <td
-                        [attr.rowspan]="group.lines.length"
-                        class="whitespace-nowrap px-2.5 py-2.5 text-right align-middle font-semibold tabular-nums sm:px-4 sm:py-3"
-                      >
-                        @if (group.overpaymentPaise > 0) {
-                          <span class="text-rose-600">
-                            +{{ formatCurrency(group.overpaymentPaise) }} credit
-                          </span>
-                        } @else if (group.balanceDuePaise > 0) {
-                          <span class="text-amber-700">
-                            {{ formatCurrency(group.balanceDuePaise) }}
-                          </span>
-                        } @else {
-                          <span class="text-slate-400">₹0.00</span>
-                        }
-                      </td>
-
-                      <!-- Single Status -->
+                      <!-- Single Status (Click opens Client Collection details) -->
                       <td
                         [attr.rowspan]="group.lines.length"
                         class="whitespace-nowrap px-2.5 py-2.5 align-middle sm:px-4 sm:py-3"
                       >
-                        @if (group.overpaymentPaise > 0) {
-                          <span
-                            class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-rose-600/20"
-                          >
+                        <button
+                          type="button"
+                          (click)="openClientCollection(group.clientId)"
+                          [title]="'View & update collection for ' + ledger.getPartyName(group.clientId)"
+                          [attr.aria-label]="'Open collection for ' + ledger.getPartyName(group.clientId)"
+                          class="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 transition active:scale-[0.97]"
+                          [ngClass]="
+                            group.overpaymentPaise > 0
+                              ? 'bg-rose-50 text-rose-700 ring-rose-600/20 hover:bg-rose-100'
+                              : group.balanceDuePaise > 0
+                                ? 'bg-amber-50 text-amber-700 ring-amber-600/20 hover:bg-amber-100'
+                                : 'bg-emerald-50 text-emerald-700 ring-emerald-600/20 hover:bg-emerald-100'
+                          "
+                        >
+                          @if (group.overpaymentPaise > 0) {
                             <lucide-icon [img]="AlertTriangleIcon" class="h-3 w-3" />
                             OVERPAID
-                          </span>
-                        } @else if (group.balanceDuePaise > 0) {
-                          <span
-                            class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-600/20"
-                          >
+                          } @else if (group.balanceDuePaise > 0) {
                             <lucide-icon [img]="ClockIcon" class="h-3 w-3" />
                             PARTIAL
-                          </span>
-                        } @else {
-                          <span
-                            class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20"
-                          >
+                          } @else {
                             <lucide-icon [img]="CheckCircleIcon" class="h-3 w-3" />
                             SETTLED
-                          </span>
-                        }
+                          }
+                        </button>
                       </td>
 
                       <!-- Single Actions -->
@@ -448,7 +423,7 @@ export type EditOrderBagLineForm = FormGroup<{
             } @empty {
               <tbody>
                 <tr>
-                  <td colspan="11" class="px-4 py-8 text-center text-sm text-slate-500">
+                  <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">
                     No client orders match the active filters.
                   </td>
                 </tr>
@@ -1061,6 +1036,10 @@ export class OrdersTabComponent {
 
   openCreateOrderModal(): void {
     this.ledger.openCreateOrderModal();
+  }
+
+  openClientCollection(clientId: string): void {
+    this.ledger.openCollectionForClient(clientId);
   }
 
   openEditBagsModal(target: OrderGroup | ClientOrder): void {

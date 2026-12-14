@@ -54,6 +54,7 @@ export class MockLedgerService {
   readonly orderProductFilter = signal<string>('ALL');
   readonly createOrderModalOpen = signal<boolean>(false);
   readonly addInventoryModalOpen = signal<boolean>(false);
+  readonly pendingCollectionClientId = signal<string | null>(null);
   readonly toast = signal<{ text: string; type: 'success' | 'warning' | 'info' } | null>(null);
 
   readonly parties = signal<Party[]>([]);
@@ -630,6 +631,15 @@ export class MockLedgerService {
 
   closeAddInventoryModal(): void {
     this.addInventoryModalOpen.set(false);
+  }
+
+  openCollectionForClient(clientId: string): void {
+    this.pendingCollectionClientId.set(clientId);
+    this.activeTab.set('collection');
+  }
+
+  clearPendingCollectionClient(): void {
+    this.pendingCollectionClientId.set(null);
   }
 
   getProductStockBags(productType: ProductType): number {
@@ -1648,6 +1658,7 @@ export class MockLedgerService {
     this.selectedMonth.set('ALL');
     this.orderDateFilter.set('');
     this.orderProductFilter.set('ALL');
+    this.pendingCollectionClientId.set(null);
     this.idCounter = 1;
     if (notify) {
       this.showToast('All ledger data cleared.', 'info');
@@ -1665,6 +1676,7 @@ export class MockLedgerService {
     this.selectedMonth.set('ALL');
     this.orderDateFilter.set('');
     this.orderProductFilter.set('ALL');
+    this.pendingCollectionClientId.set(null);
     this.idCounter = 100;
     if (notify) {
       this.showToast('Sample ledger dataset loaded.', 'info');

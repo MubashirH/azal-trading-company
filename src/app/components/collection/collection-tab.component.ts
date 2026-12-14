@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import {
   FormBuilder,
   FormsModule,
@@ -618,6 +618,17 @@ export class CollectionTabComponent {
 
   readonly activeClientId = signal<string | null>(null);
   readonly collectionError = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      const pendingClientId = this.ledger.pendingCollectionClientId();
+      if (pendingClientId) {
+        this.activeSubTab.set('clients');
+        this.openClientCollectionModal(pendingClientId);
+        this.ledger.clearPendingCollectionClient();
+      }
+    });
+  }
 
   readonly collectionForm = this.fb.group({
     orderId: [''],
