@@ -6,19 +6,17 @@ import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
 import { InventoryTabComponent } from '../inventory/inventory-tab.component';
-import { PartiesTabComponent } from '../parties/parties-tab.component';
 import { WastageTabComponent } from '../wastage/wastage-tab.component';
 import { CreateOrderModalComponent } from './create-order-modal.component';
 import { OrdersTabComponent } from './orders-tab.component';
 
 describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
-  it('hides forms by default across Inventory, Orders, Wastage, and Parties and opens them via header button', async () => {
+  it('hides forms by default across Inventory, Orders, and Wastage and opens them via header button', async () => {
     await TestBed.configureTestingModule({
       imports: [
         InventoryTabComponent,
         OrdersTabComponent,
         WastageTabComponent,
-        PartiesTabComponent,
       ],
     }).compileComponents();
 
@@ -42,13 +40,6 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     wstFixture.componentInstance.openWastageModal();
     wstFixture.detectChanges();
     expect(wstFixture.nativeElement.querySelector('form')).not.toBeNull();
-
-    const partyFixture = TestBed.createComponent(PartiesTabComponent);
-    partyFixture.detectChanges();
-    expect(partyFixture.nativeElement.querySelector('form')).toBeNull();
-    partyFixture.componentInstance.openAddPartyModal();
-    partyFixture.detectChanges();
-    expect(partyFixture.nativeElement.querySelector('form')).not.toBeNull();
   });
 
   it('opens Create Order modal directly on Dashboard without navigating away and sets today date + PARTIAL_PAYMENT defaults', async () => {

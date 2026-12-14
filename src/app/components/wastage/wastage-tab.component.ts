@@ -34,6 +34,7 @@ import {
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { productStyle } from '../../utils/product-style.util';
 
 type WastageViewTab = 'entries' | 'monthly' | 'client';
 type WastageStatusFilter = 'ALL' | WastageStatus;
@@ -66,9 +67,9 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           <button
             type="button"
             (click)="openWastageModal()"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:text-sm"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-rose-700 sm:text-sm"
           >
-            <lucide-icon [img]="RecycleIcon" class="h-4 w-4" />
+            <lucide-icon [img]="RecycleIcon" class="h-4 w-4 text-rose-100" />
             Log Wastage
           </button>
           <div
@@ -357,7 +358,11 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                       {{ ledger.getPartyName(entry.clientId) }}
                     </td>
                     <td class="whitespace-nowrap px-4 py-3">
-                      <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                      <span
+                        class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                        [ngClass]="getProductStyle(entry.productType).badge"
+                      >
+                        <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-3 w-3" />
                         {{ entry.productType }}
                       </span>
                     </td>
@@ -404,11 +409,19 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                         class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
                         [ngClass]="
                           entry.status === WastageStatus.PENDING_SOURCE_RATE
-                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                            : 'border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100'
                         "
                       >
-                        <lucide-icon [img]="CalculatorIcon" class="h-3.5 w-3.5" />
+                        <lucide-icon
+                          [img]="CalculatorIcon"
+                          class="h-3.5 w-3.5"
+                          [ngClass]="
+                            entry.status === WastageStatus.PENDING_SOURCE_RATE
+                              ? 'text-amber-600'
+                              : 'text-emerald-600'
+                          "
+                        />
                         {{
                           entry.status === WastageStatus.PENDING_SOURCE_RATE
                             ? 'Apply Source Rate'
@@ -643,6 +656,7 @@ export class WastageTabComponent {
 
   readonly WastageStatus = WastageStatus;
   readonly PRODUCT_TYPES = PRODUCT_TYPES;
+  readonly getProductStyle = productStyle;
 
   readonly RecycleIcon = Recycle;
   readonly CalculatorIcon = Calculator;

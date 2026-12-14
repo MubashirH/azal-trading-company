@@ -2,11 +2,14 @@ import { Injectable, computed, signal } from '@angular/core';
 import {
   BagEditPreview,
   ClientOrder,
+  ClientSalesAnalytics,
   ClientWastageSummary,
   ExpenseCategory,
+  ExpenseCategoryAnalytics,
   ExpenseEntry,
   InventoryEntry,
   LedgerTab,
+  MonthlyFinancialTrend,
   MonthlyWastageSummary,
   PRODUCT_TYPES,
   Party,
@@ -14,6 +17,7 @@ import {
   PartyType,
   PaymentMode,
   PaymentRecord,
+  ProductSalesAnalytics,
   ProductType,
   WastageEntry,
   WastageStatus,
@@ -102,6 +106,7 @@ export class MockLedgerService {
     for (const entry of this.inventoryEntries()) months.add(entry.monthKey);
     for (const order of this.clientOrders()) months.add(order.monthKey);
     for (const wastage of this.wastageEntries()) months.add(wastage.monthKey);
+    for (const exp of this.expenseEntries()) months.add(exp.monthKey);
     return Array.from(months).sort((a, b) => b.localeCompare(a));
   });
 
@@ -131,6 +136,15 @@ export class MockLedgerService {
       month === 'ALL'
         ? this.wastageEntries()
         : this.wastageEntries().filter((w) => w.monthKey === month);
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  });
+
+  readonly filteredExpenseEntries = computed<ExpenseEntry[]>(() => {
+    const month = this.selectedMonth();
+    const list =
+      month === 'ALL'
+        ? this.expenseEntries()
+        : this.expenseEntries().filter((e) => e.monthKey === month);
     return [...list].sort((a, b) => b.date.localeCompare(a.date));
   });
 
@@ -389,6 +403,160 @@ export class MockLedgerService {
         wastageGrams,
         wastageDeductionPaise,
         netSourcePayablePaise: 0,
+      };
+    });
+  });
+
+  // ---------- Analytics Computations ----------
+
+  readonly periodExpensesPaise = computed<number>(() =>
+    this.filteredExpenseEntries().reduce((sum, e) => sum + e.amountPaise, 0),
+  );
+
+  readonly productSalesAnalytics = computed<ProductSalesAnalytics[]>(() => {
+    const orders = this.filteredClientOrders();
+    const allInventory = this.inventoryEntries();
+    const wastages = this.filteredWastageEntries();
+    const stockByProd = this.stockBagsByProduct();
+    const totalRevenue = orders.reduce((s, o) => s + o.totalAmountPaise, 0);
+
+    return PRODUCT_TYPES.map((productType) => {
+      const prodOrders = orders.filter((o) => o.productType === productType);
+      const prodInv = allInventory.filter((i) => i.productType === productType);
+      const prodWastage = wastages.filter((w) => w.productType === productType);
+
+      const bagsSold = prodOrders.reduce((s, o) => s + o.bags, 0);
+      const kgSold = bagsToKg(bagsSold);
+      const revenuePaise = prodOrders.reduce((s, o) => s + o.totalAmountPaise, 0);
+      const collectedPaise = prodOrders.reduce((s, o) => s + o.paidAmountPaise, 0);
+      const balanceDuePaise = prodOrders.reduce((s, o) => s + o.balanceDuePaise, 0);
+
+      const purchasedBags = prodInv.reduce((s, i) => s + i.bags, 0);
+      const purchasedKg = bagsToKg(purchasedBags);
+      const purchasedCostPaise = prodInv.reduce((s, i) => s + i.totalAmountPaise, 0);
+
+      const avgSellingRatePerKgPaise = kgSold > 0 ? Math.round(revenuePaise / kgSold) : 0;
+      const avgPurchaseRatePerKgPaise =
+        purchasedKg > 0 ? Math.round(purchasedCostPaise / purchasedKg) : 0;
+      const estimatedMarginPaise =
+        kgSold > 0 ? revenuePaise - kgSold * avgPurchaseRatePerKgPaise : 0;
+
+      const stockOnHandBags = stockByProd[productType] ?? 0;
+      const allOrderedForProduct = this.orderedBagsByProduct()[productType] ?? 0;
+      const sellThroughPct =
+        purchasedBags > 0 ? Math.min(100, Math.round((allOrderedForProduct / purchasedBags) * 100)) : 0;
+      const revenueSharePct =
+        totalRevenue > 0 ? Math.round((revenuePaise / totalRevenue) * 1000) / 10 : 0;
+
+      const wastageGrams = prodWastage.reduce((s, w) => s + w.wastageGrams, 0);
+      const wastageDeductionPaise = prodWastage
+        .filter((w) => w.status === WastageStatus.DEDUCTED)
+        .reduce((s, w) => s + w.deductionAmountPaise, 0);
+
+      return {
+        productType,
+        orderCount: prodOrders.length,
+        bagsSold,
+        kgSold,
+        revenuePaise,
+        collectedPaise,
+        balanceDuePaise,
+        avgSellingRatePerKgPaise,
+        avgPurchaseRatePerKgPaise,
+        estimatedMarginPaise,
+        purchasedBags,
+        stockOnHandBags,
+        sellThroughPct,
+        revenueSharePct,
+        wastageGrams,
+        wastageDeductionPaise,
+      };
+    });
+  });
+
+  readonly monthlyFinancialTrends = computed<MonthlyFinancialTrend[]>(() => {
+    const months = [...this.availableMonths()].sort((a, b) => a.localeCompare(b));
+    return months.map((monthKey) => {
+      const inv = this.inventoryEntries().filter((i) => i.monthKey === monthKey);
+      const ord = this.clientOrders().filter((o) => o.monthKey === monthKey);
+      const wst = this.wastageEntries().filter((w) => w.monthKey === monthKey);
+      const exp = this.expenseEntries().filter((e) => e.monthKey === monthKey);
+
+      return {
+        monthKey,
+        inventoryCostPaise: inv.reduce((s, i) => s + i.totalAmountPaise, 0),
+        inventoryBags: inv.reduce((s, i) => s + i.bags, 0),
+        salesRevenuePaise: ord.reduce((s, o) => s + o.totalAmountPaise, 0),
+        salesBags: ord.reduce((s, o) => s + o.bags, 0),
+        collectionsPaise: ord.reduce((s, o) => s + o.paidAmountPaise, 0),
+        wastageGrams: wst.reduce((s, w) => s + w.wastageGrams, 0),
+        wastageDeductionPaise: wst
+          .filter((w) => w.status === WastageStatus.DEDUCTED)
+          .reduce((s, w) => s + w.deductionAmountPaise, 0),
+        expensesPaise: exp.reduce((s, e) => s + e.amountPaise, 0),
+      };
+    });
+  });
+
+  readonly clientSalesAnalytics = computed<ClientSalesAnalytics[]>(() => {
+    const orders = this.filteredClientOrders();
+    const wastages = this.filteredWastageEntries();
+    const totalRevenue = orders.reduce((s, o) => s + o.totalAmountPaise, 0);
+
+    return this.clients()
+      .map((client) => {
+        const clientOrders = orders.filter((o) => o.clientId === client.id);
+        const clientWastage = wastages.filter((w) => w.clientId === client.id);
+
+        const bagsOrdered = clientOrders.reduce((s, o) => s + o.bags, 0);
+        const revenuePaise = clientOrders.reduce((s, o) => s + o.totalAmountPaise, 0);
+        const paidPaise = clientOrders.reduce((s, o) => s + o.paidAmountPaise, 0);
+        const balanceDuePaise = clientOrders.reduce((s, o) => s + o.balanceDuePaise, 0);
+        const overpaymentPaise = clientOrders.reduce((s, o) => s + o.overpaymentPaise, 0);
+        const wastageGrams = clientWastage.reduce((s, w) => s + w.wastageGrams, 0);
+
+        const revenueSharePct =
+          totalRevenue > 0 ? Math.round((revenuePaise / totalRevenue) * 1000) / 10 : 0;
+        const collectionPct =
+          revenuePaise > 0 ? Math.min(100, Math.round((paidPaise / revenuePaise) * 100)) : 100;
+
+        return {
+          clientId: client.id,
+          clientName: client.name,
+          location: client.location,
+          orderCount: clientOrders.length,
+          bagsOrdered,
+          kgOrdered: bagsToKg(bagsOrdered),
+          revenuePaise,
+          paidPaise,
+          balanceDuePaise,
+          overpaymentPaise,
+          wastageGrams,
+          revenueSharePct,
+          collectionPct,
+        };
+      })
+      .sort((a, b) => b.revenuePaise - a.revenuePaise);
+  });
+
+  readonly expenseCategoryAnalytics = computed<ExpenseCategoryAnalytics[]>(() => {
+    const entries = this.filteredExpenseEntries();
+    const total = entries.reduce((s, e) => s + e.amountPaise, 0);
+    const categories: { category: ExpenseCategory; label: string }[] = [
+      { category: ExpenseCategory.PETROL, label: 'Petrol' },
+      { category: ExpenseCategory.LABOUR, label: 'Labour' },
+      { category: ExpenseCategory.MISCELLANEOUS, label: 'Miscellaneous' },
+    ];
+
+    return categories.map(({ category, label }) => {
+      const matched = entries.filter((e) => e.category === category);
+      const amountPaise = matched.reduce((s, e) => s + e.amountPaise, 0);
+      return {
+        category,
+        label,
+        entryCount: matched.length,
+        amountPaise,
+        sharePct: total > 0 ? Math.round((amountPaise / total) * 1000) / 10 : 0,
       };
     });
   });

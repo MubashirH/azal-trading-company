@@ -40,7 +40,7 @@ export const PRODUCT_TYPES: ProductType[] = [
 
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
 
-export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'parties';
+export type LedgerTab = 'dashboard' | 'inventory' | 'orders' | 'wastage' | 'analytics';
 
 export interface Party {
   id: string;
@@ -165,4 +165,59 @@ export interface ExpenseEntry {
   category: ExpenseCategory;
   amountPaise: number; // integer paise
   createdAt: string;
+}
+
+export interface ProductSalesAnalytics {
+  productType: ProductType;
+  orderCount: number;
+  bagsSold: number;
+  kgSold: number;
+  revenuePaise: number;
+  collectedPaise: number;
+  balanceDuePaise: number;
+  avgSellingRatePerKgPaise: number;
+  avgPurchaseRatePerKgPaise: number;
+  estimatedMarginPaise: number;
+  purchasedBags: number;
+  stockOnHandBags: number;
+  sellThroughPct: number;
+  revenueSharePct: number;
+  wastageGrams: number;
+  wastageDeductionPaise: number;
+}
+
+export interface MonthlyFinancialTrend {
+  monthKey: string;
+  inventoryCostPaise: number;
+  inventoryBags: number;
+  salesRevenuePaise: number;
+  salesBags: number;
+  collectionsPaise: number;
+  wastageGrams: number;
+  wastageDeductionPaise: number;
+  expensesPaise: number;
+}
+
+export interface ClientSalesAnalytics {
+  clientId: string;
+  clientName: string;
+  location?: string;
+  orderCount: number;
+  bagsOrdered: number;
+  kgOrdered: number;
+  revenuePaise: number;
+  paidPaise: number;
+  balanceDuePaise: number;
+  overpaymentPaise: number;
+  wastageGrams: number;
+  revenueSharePct: number;
+  collectionPct: number;
+}
+
+export interface ExpenseCategoryAnalytics {
+  category: ExpenseCategory;
+  label: string;
+  entryCount: number;
+  amountPaise: number;
+  sharePct: number;
 }

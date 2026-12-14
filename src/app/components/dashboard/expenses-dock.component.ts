@@ -9,11 +9,15 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  Calendar,
   ChevronDown,
   ChevronUp,
+  Coins,
+  Fuel,
   LucideAngularModule,
   Plus,
   Receipt,
+  Users,
 } from 'lucide-angular';
 import { ExpenseCategory } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
@@ -40,7 +44,7 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
             class="flex items-center gap-2 text-left"
           >
             <div
-              class="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-white"
+              class="flex h-7 w-7 items-center justify-center rounded-lg bg-orange-500 text-white shadow-2xs"
             >
               <lucide-icon [img]="ReceiptIcon" class="h-3.5 w-3.5" />
             </div>
@@ -91,7 +95,10 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
               <!-- Date Picker (Defaults to Today) -->
               <div>
                 <label class="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-600">
-                  <span>Expense Date</span>
+                  <span class="inline-flex items-center gap-1">
+                    <lucide-icon [img]="CalendarIcon" class="h-3 w-3 text-indigo-500" />
+                    Expense Date
+                  </span>
                   <span class="text-slate-400 tabular-nums">
                     Day: {{ formatCurrency(selectedDateTotalPaise()) }}
                   </span>
@@ -107,7 +114,10 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
 
               <!-- Petrol Input + (+) Button -->
               <div>
-                <label class="mb-1 block text-[11px] font-medium text-slate-600">Petrol (₹)</label>
+                <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-orange-700">
+                  <lucide-icon [img]="FuelIcon" class="h-3 w-3 text-orange-500" />
+                  Petrol (₹)
+                </label>
                 <div class="flex items-center gap-1.5">
                   <input
                     type="number"
@@ -118,14 +128,14 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                     (ngModelChange)="petrolAmount.set($event)"
                     (keydown.enter)="saveExpense(ExpenseCategory.PETROL)"
                     placeholder="0.00"
-                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 focus:outline-none"
                   />
                   <button
                     type="button"
                     (click)="saveExpense(ExpenseCategory.PETROL)"
                     aria-label="Add Petrol expense"
                     title="Save Petrol expense"
-                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-800"
+                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-orange-500 text-white transition hover:bg-orange-600"
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
@@ -134,7 +144,10 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
 
               <!-- Labour Input + (+) Button -->
               <div>
-                <label class="mb-1 block text-[11px] font-medium text-slate-600">Labour (₹)</label>
+                <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-sky-700">
+                  <lucide-icon [img]="UsersIcon" class="h-3 w-3 text-sky-500" />
+                  Labour (₹)
+                </label>
                 <div class="flex items-center gap-1.5">
                   <input
                     type="number"
@@ -145,14 +158,14 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                     (ngModelChange)="labourAmount.set($event)"
                     (keydown.enter)="saveExpense(ExpenseCategory.LABOUR)"
                     placeholder="0.00"
-                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-none"
                   />
                   <button
                     type="button"
                     (click)="saveExpense(ExpenseCategory.LABOUR)"
                     aria-label="Add Labour expense"
                     title="Save Labour expense"
-                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-800"
+                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white transition hover:bg-sky-700"
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
@@ -161,7 +174,8 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
 
               <!-- Miscellaneous Input + (+) Button -->
               <div>
-                <label class="mb-1 block text-[11px] font-medium text-slate-600">
+                <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-violet-700">
+                  <lucide-icon [img]="CoinsIcon" class="h-3 w-3 text-violet-500" />
                   Miscellaneous (₹)
                 </label>
                 <div class="flex items-center gap-1.5">
@@ -174,14 +188,14 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                     (ngModelChange)="miscAmount.set($event)"
                     (keydown.enter)="saveExpense(ExpenseCategory.MISCELLANEOUS)"
                     placeholder="0.00"
-                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                    class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 tabular-nums focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 focus:outline-none"
                   />
                   <button
                     type="button"
                     (click)="saveExpense(ExpenseCategory.MISCELLANEOUS)"
                     aria-label="Add Miscellaneous expense"
                     title="Save Miscellaneous expense"
-                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition hover:bg-slate-800"
+                    class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-700"
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
@@ -204,6 +218,10 @@ export class ExpensesDockComponent implements OnInit {
 
   readonly ExpenseCategory = ExpenseCategory;
   readonly ReceiptIcon = Receipt;
+  readonly CalendarIcon = Calendar;
+  readonly FuelIcon = Fuel;
+  readonly UsersIcon = Users;
+  readonly CoinsIcon = Coins;
   readonly PlusIcon = Plus;
   readonly ChevronUpIcon = ChevronUp;
   readonly ChevronDownIcon = ChevronDown;

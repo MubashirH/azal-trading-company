@@ -14,6 +14,7 @@ import {
   CreditCard,
   Edit3,
   LucideAngularModule,
+  Package,
   RotateCcw,
   ShoppingCart,
   Trash2,
@@ -29,6 +30,7 @@ import {
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { productStyle } from '../../utils/product-style.util';
 import { CreateOrderModalComponent } from './create-order-modal.component';
 
 type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
@@ -60,12 +62,13 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <div
-            class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs shadow-2xs"
+            class="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs shadow-2xs"
           >
-            <span class="text-slate-500">Available Stock:</span>
+            <lucide-icon [img]="PackageIcon" class="h-3.5 w-3.5 text-blue-600" />
+            <span class="text-slate-600">Available Stock:</span>
             <span
               class="font-bold tabular-nums"
-              [ngClass]="ledger.stockOnHandBags() > 0 ? 'text-emerald-700' : 'text-rose-600'"
+              [ngClass]="ledger.stockOnHandBags() > 0 ? 'text-blue-800' : 'text-rose-600'"
             >
               {{ ledger.stockOnHandBags() }} bags ({{ ledger.stockOnHandKg() | number }} kg)
             </span>
@@ -74,9 +77,9 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
           <button
             type="button"
             (click)="openCreateOrderModal()"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-slate-800 sm:text-sm"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-emerald-700 sm:text-sm"
           >
-            <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4" />
+            <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4 text-emerald-100" />
             New Client Order
           </button>
         </div>
@@ -236,7 +239,11 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                     {{ order.date }}
                   </td>
                   <td class="whitespace-nowrap px-4 py-3">
-                    <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                    <span
+                      class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      [ngClass]="getProductStyle(order.productType).badge"
+                    >
+                      <lucide-icon [img]="getProductStyle(order.productType).icon" class="h-3 w-3" />
                       {{ order.productType }}
                     </span>
                   </td>
@@ -316,9 +323,9 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                       <button
                         type="button"
                         (click)="openEditBagsModal(order)"
-                        class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                        class="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
                       >
-                        <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5 text-indigo-600" />
+                        <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5 text-amber-600" />
                         Edit Bags
                       </button>
 
@@ -326,9 +333,9 @@ type OrderStatusFilter = 'ALL' | 'SETTLED' | 'DUE' | 'OVERPAID';
                         <button
                           type="button"
                           (click)="openOrderPaymentModal(order)"
-                          class="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100"
+                          class="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
                         >
-                          <lucide-icon [img]="CreditCardIcon" class="h-3.5 w-3.5" />
+                          <lucide-icon [img]="CreditCardIcon" class="h-3.5 w-3.5 text-emerald-600" />
                           Pay
                         </button>
                       }
@@ -738,7 +745,9 @@ export class OrdersTabComponent {
   private readonly fb = inject(FormBuilder);
 
   readonly PRODUCT_TYPES = PRODUCT_TYPES;
+  readonly PackageIcon = Package;
   readonly ShoppingCartIcon = ShoppingCart;
+  readonly getProductStyle = productStyle;
   readonly EditIcon = Edit3;
   readonly CreditCardIcon = CreditCard;
   readonly AlertTriangleIcon = AlertTriangle;

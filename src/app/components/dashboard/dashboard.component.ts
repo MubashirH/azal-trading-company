@@ -3,12 +3,14 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ArrowRight,
-  CheckCircle2,
-  IndianRupee,
+  Boxes,
+  HandCoins,
   LucideAngularModule,
   Package,
+  PackagePlus,
   ShoppingCart,
   TrendingDown,
+  TrendingUp,
   Wallet,
 } from 'lucide-angular';
 import { ClientOrder, ProductType } from '../../models/ledger.models';
@@ -19,6 +21,7 @@ import {
   formatMonthKey,
   getTodayIsoDate,
 } from '../../utils/ledger-math.util';
+import { productStyle } from '../../utils/product-style.util';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
 import { CreateOrderModalComponent } from '../orders/create-order-modal.component';
 import { ExpensesDockComponent } from './expenses-dock.component';
@@ -53,18 +56,19 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           <button
             type="button"
             (click)="ledger.openAddInventoryModal()"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 shadow-2xs transition hover:bg-blue-100"
           >
-            <lucide-icon [img]="PackageIcon" class="h-3.5 w-3.5 text-indigo-600" />
+            <lucide-icon [img]="PackagePlusIcon" class="h-3.5 w-3.5 text-blue-600" />
             Add Stock
           </button>
           <button
             type="button"
             (click)="ledger.openCreateOrderModal()"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition hover:bg-slate-800"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition hover:bg-emerald-700"
           >
+            <lucide-icon [img]="ShoppingCartIcon" class="h-3.5 w-3.5 text-emerald-100" />
             New Order
-            <lucide-icon [img]="ArrowRightIcon" class="h-3.5 w-3.5" />
+            <lucide-icon [img]="ArrowRightIcon" class="h-3.5 w-3.5 text-emerald-100" />
           </button>
         </div>
       </div>
@@ -77,7 +81,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           tabindex="0"
           (click)="ledger.setTab('inventory')"
           (keydown.enter)="ledger.setTab('inventory')"
-          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
+          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-blue-300 hover:shadow-sm sm:p-5"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -88,12 +92,12 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
                 {{ ledger.stockOnHandBags() }}
                 <span class="text-xs font-medium text-slate-500 sm:text-sm">bags</span>
               </p>
-              <p class="mt-0.5 text-[11px] font-medium text-indigo-600 tabular-nums sm:text-xs">
+              <p class="mt-0.5 text-[11px] font-medium text-blue-600 tabular-nums sm:text-xs">
                 {{ ledger.stockOnHandKg() | number }} kg
               </p>
             </div>
-            <div class="hidden rounded-lg bg-indigo-50 p-2 text-indigo-600 sm:block sm:p-2.5">
-              <lucide-icon [img]="PackageIcon" class="h-5 w-5" />
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10">
+              <lucide-icon [img]="PackageIcon" class="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
           </div>
           <div
@@ -113,9 +117,14 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
         >
           <div class="flex items-center justify-between gap-1.5">
-            <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
-              Orders
-            </p>
+            <div class="flex items-center gap-1.5">
+              <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 sm:h-7 sm:w-7">
+                <lucide-icon [img]="ShoppingCartIcon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </span>
+              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+                Orders
+              </p>
+            </div>
             <select
               aria-label="Orders KPI scope"
               [ngModel]="ordersScope()"
@@ -151,9 +160,14 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
         <!-- KPI 3: Sales (Today / Current Month / Total) -->
         <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
           <div class="flex items-center justify-between gap-1.5">
-            <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
-              Sales
-            </p>
+            <div class="flex items-center gap-1.5">
+              <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 sm:h-7 sm:w-7">
+                <lucide-icon [img]="TrendingUpIcon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </span>
+              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+                Sales
+              </p>
+            </div>
             <select
               aria-label="Sales KPI scope"
               [ngModel]="salesScope()"
@@ -195,8 +209,8 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
                 {{ ledger.sourceParty()?.name ?? 'Single Source' }}
               </p>
             </div>
-            <div class="hidden rounded-lg bg-amber-50 p-2 text-amber-600 sm:block sm:p-2.5">
-              <lucide-icon [img]="WalletIcon" class="h-5 w-5" />
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 sm:h-10 sm:w-10">
+              <lucide-icon [img]="WalletIcon" class="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
           </div>
           <div
@@ -225,16 +239,25 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               <button
                 type="button"
                 (click)="openProductOrders(item.productType)"
-                class="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50/40"
+                class="rounded-lg border px-3 py-2.5 text-left transition"
+                [ngClass]="getProductStyle(item.productType).card"
               >
-                <p class="truncate text-[11px] font-medium text-slate-500 uppercase">
-                  {{ item.productType }}
-                </p>
-                <p class="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+                <div class="flex items-center justify-between gap-1.5">
+                  <p class="truncate text-[11px] font-semibold text-slate-700 uppercase">
+                    {{ item.productType }}
+                  </p>
+                  <span
+                    class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                    [ngClass]="getProductStyle(item.productType).iconBox"
+                  >
+                    <lucide-icon [img]="getProductStyle(item.productType).icon" class="h-3.5 w-3.5" />
+                  </span>
+                </div>
+                <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">
                   {{ item.orderedBags }}
                   <span class="text-xs font-medium text-slate-500">bags</span>
                 </p>
-                <p class="text-[11px] text-indigo-600 tabular-nums">
+                <p class="text-[11px] font-medium tabular-nums" [ngClass]="getProductStyle(item.productType).text">
                   Stock: {{ item.stockBags }}b
                 </p>
               </button>
@@ -248,7 +271,9 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               (click)="openTodaysOrders()"
               class="flex items-start gap-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3.5 text-left transition hover:bg-indigo-50"
             >
-              <lucide-icon [img]="ShoppingCartIcon" class="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                <lucide-icon [img]="ShoppingCartIcon" class="h-4 w-4" />
+              </span>
               <div class="min-w-0 flex-1">
                 <p class="text-xs font-semibold text-slate-900">Today's Orders</p>
                 <p class="mt-1 text-base font-bold text-indigo-900 tabular-nums">
@@ -267,7 +292,9 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               (click)="openTodaysPayments()"
               class="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5 text-left transition hover:bg-emerald-50"
             >
-              <lucide-icon [img]="IndianRupeeIcon" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                <lucide-icon [img]="HandCoinsIcon" class="h-4 w-4" />
+              </span>
               <div class="min-w-0 flex-1">
                 <p class="text-xs font-semibold text-slate-900">Today's Payments Received</p>
                 <p class="mt-1 text-base font-bold text-emerald-800 tabular-nums">
@@ -283,9 +310,11 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
             <button
               type="button"
               (click)="ledger.setTab('inventory')"
-              class="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-left transition hover:bg-slate-100/70"
+              class="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3.5 text-left transition hover:bg-blue-50"
             >
-              <lucide-icon [img]="CheckCircleIcon" class="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
+                <lucide-icon [img]="BoxesIcon" class="h-4 w-4" />
+              </span>
               <div class="min-w-0 flex-1">
                 <p class="text-xs font-semibold text-slate-900">Current Stock</p>
                 <p class="mt-1 text-base font-bold text-slate-900 tabular-nums">
@@ -345,12 +374,16 @@ export class DashboardComponent {
   readonly ledger = inject(MockLedgerService);
 
   readonly PackageIcon = Package;
+  readonly PackagePlusIcon = PackagePlus;
+  readonly BoxesIcon = Boxes;
   readonly WalletIcon = Wallet;
-  readonly IndianRupeeIcon = IndianRupee;
+  readonly HandCoinsIcon = HandCoins;
   readonly ShoppingCartIcon = ShoppingCart;
-  readonly CheckCircleIcon = CheckCircle2;
+  readonly TrendingUpIcon = TrendingUp;
   readonly TrendingDownIcon = TrendingDown;
   readonly ArrowRightIcon = ArrowRight;
+
+  readonly getProductStyle = productStyle;
 
   readonly todayDate = getTodayIsoDate();
   readonly currentMonthKey = this.todayDate.slice(0, 7);

@@ -7,6 +7,7 @@ import {
   CreditCard,
   History,
   LucideAngularModule,
+  Package,
   PackagePlus,
   Trash2,
   X,
@@ -22,6 +23,7 @@ import {
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
+import { productStyle } from '../../utils/product-style.util';
 import { AddInventoryModalComponent } from './add-inventory-modal.component';
 
 @Component({
@@ -50,13 +52,14 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           <div
-            class="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs"
+            class="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs"
           >
-            <span class="text-slate-500">Stock on Hand:</span>
-            <span class="font-bold text-indigo-900 tabular-nums">
+            <lucide-icon [img]="PackageIcon" class="h-3.5 w-3.5 text-blue-600" />
+            <span class="text-slate-600">Stock on Hand:</span>
+            <span class="font-bold text-blue-900 tabular-nums">
               {{ ledger.stockOnHandBags() }} bags
             </span>
-            <span class="text-indigo-700 tabular-nums">
+            <span class="text-blue-700 tabular-nums">
               ({{ ledger.stockOnHandKg() | number }} kg)
             </span>
           </div>
@@ -64,9 +67,9 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
           <button
             type="button"
             (click)="openAddInventoryModal()"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-slate-800 sm:text-sm"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-blue-700 sm:text-sm"
           >
-            <lucide-icon [img]="PackagePlusIcon" class="h-4 w-4" />
+            <lucide-icon [img]="PackagePlusIcon" class="h-4 w-4 text-blue-100" />
             Add Inventory Entry
           </button>
         </div>
@@ -120,7 +123,11 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                     {{ formatMonth(entry.monthKey) }}
                   </td>
                   <td class="whitespace-nowrap px-4 py-3">
-                    <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                    <span
+                      class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium"
+                      [ngClass]="getProductStyle(entry.productType).badge"
+                    >
+                      <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-3 w-3" />
                       {{ entry.productType }}
                     </span>
                   </td>
@@ -173,8 +180,8 @@ import { AddInventoryModalComponent } from './add-inventory-modal.component';
                         class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition"
                         [ngClass]="
                           entry.balanceDuePaise > 0
-                            ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                            : 'border-sky-200 bg-sky-50/60 text-sky-700 hover:bg-sky-100'
                         "
                       >
                         <lucide-icon
@@ -445,6 +452,7 @@ export class InventoryTabComponent {
   readonly ledger = inject(MockLedgerService);
   private readonly fb = inject(FormBuilder);
 
+  readonly PackageIcon = Package;
   readonly PackagePlusIcon = PackagePlus;
   readonly CreditCardIcon = CreditCard;
   readonly HistoryIcon = History;
@@ -452,6 +460,8 @@ export class InventoryTabComponent {
   readonly ClockIcon = Clock;
   readonly TrashIcon = Trash2;
   readonly XIcon = X;
+
+  readonly getProductStyle = productStyle;
 
   readonly paymentError = signal<string | null>(null);
   readonly activePaymentEntryId = signal<string | null>(null);
