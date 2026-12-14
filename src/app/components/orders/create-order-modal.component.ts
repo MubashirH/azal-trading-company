@@ -483,7 +483,7 @@ export class CreateOrderModalComponent {
   readonly orderForm = this.fb.group(
     {
       date: [getTodayIsoDate(), Validators.required],
-      clientId: ['cli-1', Validators.required],
+      clientId: ['', Validators.required],
       products: this.fb.array<ProductOrderLineForm>(
         PRODUCT_TYPES.map((pt) => this.createProductLineGroup(pt)),
       ),

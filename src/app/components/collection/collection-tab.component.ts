@@ -697,6 +697,8 @@ export class CollectionTabComponent {
     const targetId = firstWithDue?.id ?? this.ledger.clients()[0]?.id ?? null;
     if (targetId) {
       this.openClientCollectionModal(targetId);
+    } else {
+      this.ledger.showToast('No clients yet. Create a client order first to track collections.', 'info');
     }
   }
 

@@ -42,6 +42,7 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(AnalyticsTabComponent);
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
@@ -93,6 +94,7 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(AnalyticsTabComponent);
     fixture.detectChanges();
     const comp = fixture.componentInstance;

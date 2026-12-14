@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PartyType, PaymentMode, WastageStatus } from '../models/ledger.models';
+import { LEDGER_SEED_SNAPSHOT } from '../data/ledger-seed.data';
+import { ExpenseCategory, PartyType, PaymentMode, ProductType, WastageStatus } from '../models/ledger.models';
 import { MockLedgerService } from './mock-ledger.service';
 
 describe('MockLedgerService', () => {
@@ -9,7 +10,69 @@ describe('MockLedgerService', () => {
     service = new MockLedgerService();
   });
 
-  it('seeds 1 source, 4 clients, stock on hand, and multi-month ledger data', () => {
+  it('starts completely empty by default and supports end-to-end real-data entry and clearing', () => {
+    expect(service.parties().length).toBe(0);
+    expect(service.inventoryEntries().length).toBe(0);
+    expect(service.clientOrders().length).toBe(0);
+    expect(service.paymentRecords().length).toBe(0);
+    expect(service.wastageEntries().length).toBe(0);
+    expect(service.expenseEntries().length).toBe(0);
+    expect(service.stockOnHandBags()).toBe(0);
+    expect(service.netSourcePayablePaise()).toBe(0);
+
+    // Add real inventory without pre-seeded source party
+    const inv = service.addInventoryEntry({
+      date: '2026-12-14',
+      sourceId: 'src-1',
+      productType: ProductType.RASI,
+      bags: 10,
+      ratePerKgPaise: 5000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 500_000,
+    });
+    expect(inv.ok).toBe(true);
+    expect(service.getPartyName('src-1')).toBe('Single Source');
+    expect(service.stockOnHandBags()).toBe(10);
+
+    // Add real client & multi-product order
+    const clientRes = service.saveParty({ name: 'Real Buyer Co', type: PartyType.CLIENT });
+    expect(clientRes.ok).toBe(true);
+    const ord = service.addClientOrdersBatch({
+      date: '2026-12-14',
+      clientId: clientRes.data!.id,
+      items: [{ productType: ProductType.RASI, bags: 4, ratePerKgPaise: 6000 }],
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 200_000,
+    });
+    expect(ord.ok).toBe(true);
+    expect(service.stockOnHandBags()).toBe(6);
+
+    // Add expense & clear all data back to empty
+    expect(
+      service.addExpenseEntry({
+        date: '2026-12-14',
+        category: ExpenseCategory.PETROL,
+        amountPaise: 50_000,
+      }).ok,
+    ).toBe(true);
+
+    service.clearAllData(false);
+    expect(service.parties().length).toBe(0);
+    expect(service.inventoryEntries().length).toBe(0);
+    expect(service.clientOrders().length).toBe(0);
+    expect(service.expenseEntries().length).toBe(0);
+    expect(service.stockOnHandBags()).toBe(0);
+  });
+
+  it('preserves full 3-month seed snapshot in ledger-seed.data.ts and loads it via resetMockData', () => {
+    expect(LEDGER_SEED_SNAPSHOT.parties.length).toBe(5);
+    expect(LEDGER_SEED_SNAPSHOT.inventoryEntries.length).toBe(5);
+    expect(LEDGER_SEED_SNAPSHOT.clientOrders.length).toBe(6);
+    expect(LEDGER_SEED_SNAPSHOT.paymentRecords.length).toBe(12);
+    expect(LEDGER_SEED_SNAPSHOT.wastageEntries.length).toBe(6);
+    expect(LEDGER_SEED_SNAPSHOT.expenseEntries.length).toBe(3);
+
+    service.resetMockData(false);
     expect(service.sourceParty()?.type).toBe(PartyType.SOURCE);
     expect(service.clients().length).toBe(4);
     expect(service.totalPurchasedBags()).toBe(120);
@@ -20,6 +83,7 @@ describe('MockLedgerService', () => {
   });
 
   it('handles 4 -> 1 bag order edit return, restores stock, and flags overpayment credit', () => {
+    service.resetMockData(false);
     const targetOrder = service.clientOrders().find((o) => o.id === 'ord-6');
     expect(targetOrder?.bags).toBe(4);
     expect(targetOrder?.paidAmountPaise).toBe(600000);
@@ -40,6 +104,7 @@ describe('MockLedgerService', () => {
   });
 
   it('applies source wastage rate and deducts from net source payable', () => {
+    service.resetMockData(false);
     const initialPayable = service.netSourcePayablePaise();
     // wst-4 is 15.5 kg (15500 g), pending source rate
     const res = service.applySourceWastageRate({
@@ -56,6 +121,7 @@ describe('MockLedgerService', () => {
   });
 
   it('records follow-up partial payments and resets cleanly', () => {
+    service.resetMockData(false);
     const invRes = service.recordInventoryPayment({
       inventoryId: 'inv-3',
       date: '2026-12-12',

@@ -280,15 +280,15 @@ interface NavItem {
               </select>
             </div>
 
-            <!-- Reset Mock Data -->
+            <!-- Clear Ledger Data -->
             <button
               type="button"
-              (click)="ledger.resetMockData()"
-              title="Reset mock dataset"
+              (click)="ledger.clearAllData()"
+              title="Clear all ledger data"
               class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-xs font-medium text-amber-800 shadow-2xs transition hover:bg-amber-100/80 active:scale-[0.98]"
             >
               <lucide-icon [img]="RotateCcwIcon" class="h-3.5 w-3.5 text-amber-600" />
-              <span class="hidden sm:inline">Reset Mock Data</span>
+              <span class="hidden sm:inline">Clear Data</span>
             </button>
           </div>
         </header>

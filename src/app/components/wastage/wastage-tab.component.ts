@@ -31,6 +31,7 @@ import {
   formatInr,
   formatKg,
   formatMonthKey,
+  getTodayIsoDate,
   kgToGrams,
   paiseToRupees,
   rupeesToPaise,
@@ -146,6 +147,9 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 formControlName="clientId"
                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               >
+                @if (ledger.clients().length === 0) {
+                  <option value="" disabled>No clients yet — add one via New Order</option>
+                }
                 @for (c of ledger.clients(); track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>
                 }
@@ -686,9 +690,9 @@ export class WastageTabComponent {
   });
 
   readonly wastageForm = this.fb.group({
-    date: ['2026-12-12', Validators.required],
-    monthKey: ['2026-12', [Validators.required, Validators.pattern(/^\d{4}-\d{2}$/)]],
-    clientId: ['cli-1', Validators.required],
+    date: [getTodayIsoDate(), Validators.required],
+    monthKey: [dateToMonthKey(getTodayIsoDate()), [Validators.required, Validators.pattern(/^\d{4}-\d{2}$/)]],
+    clientId: ['', Validators.required],
     productType: [ProductType.RASI as ProductType, Validators.required],
     wastageKg: [10, [Validators.required, Validators.min(0.001)]],
     orderId: [''],
@@ -697,7 +701,7 @@ export class WastageTabComponent {
 
   readonly rateForm = this.fb.group({
     sourceSaleRateRupees: [24, [Validators.required, Validators.min(0.01)]],
-    settledDate: ['2026-12-12', Validators.required],
+    settledDate: [getTodayIsoDate(), Validators.required],
     notes: [''],
   });
 
@@ -763,6 +767,15 @@ export class WastageTabComponent {
 
   openWastageModal(): void {
     this.wastageError.set(null);
+    const today = getTodayIsoDate();
+    const currentClientId = this.wastageForm.controls.clientId.value;
+    const validClient = this.ledger.clients().some((c) => c.id === currentClientId);
+    this.wastageForm.patchValue({
+      date: today,
+      monthKey: dateToMonthKey(today),
+      clientId: validClient ? currentClientId : (this.ledger.clients()[0]?.id ?? ''),
+      orderId: '',
+    });
     this.showWastageModal.set(true);
   }
 
@@ -809,7 +822,7 @@ export class WastageTabComponent {
         entry.sourceSaleRatePerKgPaise !== null
           ? paiseToRupees(entry.sourceSaleRatePerKgPaise)
           : 24,
-      settledDate: entry.settledDate || '2026-12-12',
+      settledDate: entry.settledDate || getTodayIsoDate(),
       notes: entry.notes || '',
     });
   }

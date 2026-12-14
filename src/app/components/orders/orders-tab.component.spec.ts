@@ -78,6 +78,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     ledger.openCreateOrderModal();
 
     const fixture = TestBed.createComponent(CreateOrderModalComponent);
@@ -122,6 +123,8 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       imports: [OrdersTabComponent],
     }).compileComponents();
 
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(OrdersTabComponent);
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
@@ -163,7 +166,6 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(el.textContent).toContain('100 kg');
 
     // Filter orders by Client + Product Type
-    const ledger = TestBed.inject(MockLedgerService);
     fixture.componentInstance.clientFilter.set('cli-1');
     ledger.setOrderProductFilter(ProductType.RASI);
     fixture.detectChanges();
@@ -177,6 +179,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const initialStock = ledger.stockOnHandBags();
     const fixture = TestBed.createComponent(OrdersTabComponent);
     fixture.detectChanges();
@@ -204,6 +207,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(InventoryTabComponent);
     fixture.detectChanges();
 
@@ -241,6 +245,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
@@ -296,6 +301,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const initialRasiStock = ledger.getProductStockBags(ProductType.RASI);
     const initialBestRasiStock = ledger.getProductStockBags(ProductType.BEST_RASI);
     const initialMediumStock = ledger.getProductStockBags(ProductType.MEDIUM);
@@ -387,6 +393,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const initialRasiStock = ledger.getProductStockBags(ProductType.RASI);
     const initialBestRasiStock = ledger.getProductStockBags(ProductType.BEST_RASI);
 

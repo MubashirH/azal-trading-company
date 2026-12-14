@@ -518,6 +518,15 @@ interface DonutSegment {
                   {{ m.label }}
                 </text>
               </g>
+            } @empty {
+              <text
+                [attr.x]="monthlyChartWidth() / 2"
+                y="112"
+                text-anchor="middle"
+                class="fill-slate-400 text-xs font-medium"
+              >
+                No monthly records yet
+              </text>
             }
           </svg>
         </div>

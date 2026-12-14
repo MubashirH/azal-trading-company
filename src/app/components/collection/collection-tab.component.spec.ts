@@ -11,6 +11,7 @@ describe('CollectionTabComponent & moved collection workflow', () => {
     }).compileComponents();
 
     const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(CollectionTabComponent);
     fixture.detectChanges();
     const comp = fixture.componentInstance;
@@ -47,6 +48,8 @@ describe('CollectionTabComponent & moved collection workflow', () => {
       imports: [OrdersTabComponent],
     }).compileComponents();
 
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
     const fixture = TestBed.createComponent(OrdersTabComponent);
     fixture.detectChanges();
 
