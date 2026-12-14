@@ -31,7 +31,7 @@ const PRODUCT_STYLES: Record<ProductType, ProductStyle> = {
     text: 'text-amber-700',
     icon: Wheat,
   },
-  [ProductType.ULTA_SANNA]: {
+  [ProductType.SANNA_MEDIUM]: {
     hex: '#0ea5e9',
     lightHex: '#e0f2fe',
     badge: 'bg-sky-50 text-sky-800 ring-1 ring-sky-600/20',
@@ -51,7 +51,7 @@ const PRODUCT_STYLES: Record<ProductType, ProductStyle> = {
     text: 'text-violet-700',
     icon: Boxes,
   },
-  [ProductType.PREMIUM]: {
+  [ProductType.BEST_RASI]: {
     hex: '#f43f5e',
     lightHex: '#ffe4e6',
     badge: 'bg-rose-50 text-rose-800 ring-1 ring-rose-600/20',

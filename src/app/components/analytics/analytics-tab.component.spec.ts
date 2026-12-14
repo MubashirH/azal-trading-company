@@ -25,7 +25,7 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     expect(fixture.nativeElement.textContent).toContain('Sales vs Product Types');
   });
 
-  it('plots Sales vs Product Types, Monthly Trend, Stock Sell-Through, Expenses, Clients & Wastage', async () => {
+  it('plots renamed products, product profit (excl. expenses), total profit (incl. expenses), and Expenses-only KPI', async () => {
     await TestBed.configureTestingModule({
       imports: [AnalyticsTabComponent],
     }).compileComponents();
@@ -36,34 +36,43 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     const el: HTMLElement = fixture.nativeElement;
     const comp = fixture.componentInstance;
 
-    // All 4 product types plotted with donut + bar chart
+    // Renamed product types
+    expect(PRODUCT_TYPES).toEqual(['Rasi', 'Sanna Medium', 'Medium', 'Best Rasi']);
     for (const pt of PRODUCT_TYPES) {
       expect(el.textContent).toContain(pt);
     }
+    expect(el.textContent).not.toContain('Ulta Sanna');
+    expect(el.textContent).not.toContain('Premium');
+
+    // Profit label & Expenses-only KPI (no wastage credit in KPI)
+    expect(el.textContent).not.toContain('Est. Gross Margin');
+    expect(el.textContent).not.toContain('Expenses / Recovery');
+    expect(el.textContent).not.toContain('Wastage credit:');
+
+    // Product profit excludes expenses; total profit deducts period expenses
+    const sumProductProfit = ledger
+      .productSalesAnalytics()
+      .reduce((s, r) => s + r.profitPaise, 0);
+    expect(comp.productProfitTotalPaise()).toBe(sumProductProfit);
+    expect(comp.totalProfitPaise()).toBe(sumProductProfit - ledger.periodExpensesPaise());
+    expect(ledger.periodExpensesPaise()).toBeGreaterThan(0);
+
+    // SVG plots & metric toggle
     expect(comp.productDonutSegments().length).toBe(4);
     expect(el.querySelector('svg[aria-label="Sales share by product type"]')).toBeTruthy();
     expect(el.querySelector('svg[aria-label="Monthly financial comparison bar chart"]')).toBeTruthy();
 
-    // All key analytics sections rendered
-    expect(el.textContent).toContain('Sales vs Product Types');
-    expect(el.textContent).toContain('Monthly Financial Trend');
-    expect(el.textContent).toContain('Stock Sell-Through by Product');
-    expect(el.textContent).toContain('Operating Expenses Mix');
-    expect(el.textContent).toContain('Client Sales & Collections');
-    expect(el.textContent).toContain('Wastage & Source Settlement');
-
-    // Metric switcher toggles cleanly between REVENUE, BAGS, and MARGIN
     comp.productMetric.set('BAGS');
     fixture.detectChanges();
     expect(comp.productDonutSegments().reduce((s, d) => s + d.value, 0)).toBe(79);
 
-    comp.productMetric.set('MARGIN');
+    comp.productMetric.set('PROFIT');
     fixture.detectChanges();
-    expect(comp.totalEstimatedMarginPaise()).toBeGreaterThan(0);
+    expect(comp.productDonutSegments().reduce((s, d) => s + d.value, 0)).toBe(sumProductProfit);
 
-    // Clicking a product drills into Orders filtered by that product type
-    comp.openProductOrders(ProductType.PREMIUM);
+    // Clicking a product drills into Orders filtered by Best Rasi
+    comp.openProductOrders(ProductType.BEST_RASI);
     expect(ledger.activeTab()).toBe('orders');
-    expect(ledger.orderProductFilter()).toBe(ProductType.PREMIUM);
+    expect(ledger.orderProductFilter()).toBe(ProductType.BEST_RASI);
   });
 });

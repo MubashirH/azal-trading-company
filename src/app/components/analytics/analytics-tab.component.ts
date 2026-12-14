@@ -1,7 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import {
-  Activity,
   Boxes,
   ChartColumn,
   ChartLine,
@@ -28,7 +27,7 @@ import { expenseStyle, productStyle } from '../../utils/product-style.util';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
 import { CreateOrderModalComponent } from '../orders/create-order-modal.component';
 
-type ProductMetric = 'REVENUE' | 'BAGS' | 'MARGIN';
+type ProductMetric = 'REVENUE' | 'BAGS' | 'PROFIT';
 
 interface DonutSegment {
   key: string;
@@ -113,18 +112,21 @@ interface DonutSegment {
           </div>
         </div>
 
-        <!-- KPI 2: Estimated Gross Margin -->
+        <!-- KPI 2: Total Profit (considers expenses) -->
         <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
-                Est. Gross Margin
+                Profit
               </p>
-              <p class="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
-                {{ formatCurrency(totalEstimatedMarginPaise(), false) }}
+              <p
+                class="mt-1.5 text-lg font-bold tabular-nums sm:mt-2 sm:text-2xl"
+                [ngClass]="totalProfitPaise() >= 0 ? 'text-slate-900' : 'text-rose-600'"
+              >
+                {{ formatCurrency(totalProfitPaise(), false) }}
               </p>
               <p class="mt-0.5 text-[11px] text-violet-700 tabular-nums sm:text-xs">
-                {{ grossMarginPct() }}% margin on sales
+                {{ totalProfitPct() }}% net (after {{ formatCurrency(ledger.periodExpensesPaise(), false) }} exp.)
               </p>
             </div>
             <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 sm:h-10 sm:w-10">
@@ -153,22 +155,23 @@ interface DonutSegment {
           </div>
         </div>
 
-        <!-- KPI 4: Expenses & Wastage Recovery -->
+        <!-- KPI 4: Expenses (Expenses only, excludes wastage) -->
         <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
-                Expenses / Recovery
+                Expenses
               </p>
               <p class="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
                 {{ formatCurrency(ledger.periodExpensesPaise(), false) }}
               </p>
-              <p class="mt-0.5 text-[11px] text-rose-600 tabular-nums sm:text-xs">
-                Wastage credit: -{{ formatCurrency(ledger.periodWastageDeductionPaise(), false) }}
+              <p class="mt-0.5 text-[11px] text-orange-700 tabular-nums sm:text-xs">
+                {{ ledger.filteredExpenseEntries().length }} entry(ies) • Today:
+                {{ formatCurrency(ledger.todayExpensesPaise(), false) }}
               </p>
             </div>
             <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600 sm:h-10 sm:w-10">
-              <lucide-icon [img]="ActivityIcon" class="h-4 w-4 sm:h-5 sm:w-5" />
+              <lucide-icon [img]="ReceiptIcon" class="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
           </div>
         </div>
@@ -186,8 +189,8 @@ interface DonutSegment {
                 Sales vs Product Types
               </h2>
               <p class="text-xs text-slate-500">
-                Compare revenue, bag volume, and estimated margin across Rasi, Ulta Sanna, Medium,
-                and Premium
+                Compare revenue, bag volume, and profit across Rasi, Sanna Medium, Medium, and Best
+                Rasi
               </p>
             </div>
           </div>
@@ -224,15 +227,15 @@ interface DonutSegment {
             </button>
             <button
               type="button"
-              (click)="productMetric.set('MARGIN')"
+              (click)="productMetric.set('PROFIT')"
               class="rounded-md px-2.5 py-1 transition"
               [ngClass]="
-                productMetric() === 'MARGIN'
+                productMetric() === 'PROFIT'
                   ? 'bg-white text-indigo-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               "
             >
-              Est. Margin
+              Profit
             </button>
           </div>
         </div>
@@ -272,7 +275,7 @@ interface DonutSegment {
                       } @else if (productMetric() === 'BAGS') {
                         {{ row.bagsSold }} bags
                       } @else {
-                        {{ formatCurrency(row.estimatedMarginPaise) }}
+                        {{ formatCurrency(row.profitPaise) }}
                       }
                     </p>
                     <p class="text-[11px] font-medium" [ngClass]="getProductStyle(row.productType).text">
@@ -323,16 +326,16 @@ interface DonutSegment {
                   {{
                     productMetric() === 'BAGS'
                       ? 'Total Bags'
-                      : productMetric() === 'MARGIN'
-                        ? 'Est. Margin'
+                      : productMetric() === 'PROFIT'
+                        ? 'Product Profit'
                         : 'Total Sales'
                   }}
                 </span>
                 <span class="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
                   @if (productMetric() === 'BAGS') {
                     {{ ledger.periodOrderBags() }}b
-                  } @else if (productMetric() === 'MARGIN') {
-                    {{ formatCurrency(totalEstimatedMarginPaise(), false) }}
+                  } @else if (productMetric() === 'PROFIT') {
+                    {{ formatCurrency(productProfitTotalPaise(), false) }}
                   } @else {
                     {{ formatCurrency(ledger.periodOrderRevenuePaise(), false) }}
                   }
@@ -368,7 +371,7 @@ interface DonutSegment {
                 <th class="px-4 py-2.5 text-right">Avg Sell/kg</th>
                 <th class="px-4 py-2.5 text-right">Sales (₹)</th>
                 <th class="px-4 py-2.5 text-right">Collected</th>
-                <th class="px-4 py-2.5 text-right">Est. Margin</th>
+                <th class="px-4 py-2.5 text-right">Profit</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100 bg-white">
@@ -400,7 +403,7 @@ interface DonutSegment {
                     {{ formatCurrency(row.collectedPaise) }}
                   </td>
                   <td class="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-violet-700 tabular-nums">
-                    {{ formatCurrency(row.estimatedMarginPaise) }}
+                    {{ formatCurrency(row.profitPaise) }}
                   </td>
                 </tr>
               }
@@ -839,7 +842,6 @@ export class AnalyticsTabComponent {
   readonly TrendingUpIcon = TrendingUp;
   readonly PercentIcon = Percent;
   readonly HandCoinsIcon = HandCoins;
-  readonly ActivityIcon = Activity;
   readonly BoxesIcon = Boxes;
   readonly ReceiptIcon = Receipt;
   readonly UsersIcon = Users;
@@ -853,14 +855,20 @@ export class AnalyticsTabComponent {
   readonly getProductStyle = productStyle;
   readonly getExpenseStyle = expenseStyle;
 
-  readonly totalEstimatedMarginPaise = computed(() =>
-    this.ledger.productSalesAnalytics().reduce((sum, r) => sum + r.estimatedMarginPaise, 0),
+  /** Sum of product-level profits (excludes operating expenses). */
+  readonly productProfitTotalPaise = computed(() =>
+    this.ledger.productSalesAnalytics().reduce((sum, r) => sum + r.profitPaise, 0),
   );
 
-  readonly grossMarginPct = computed(() => {
+  /** Total business profit (product profits minus operating expenses). */
+  readonly totalProfitPaise = computed(
+    () => this.productProfitTotalPaise() - this.ledger.periodExpensesPaise(),
+  );
+
+  readonly totalProfitPct = computed(() => {
     const rev = this.ledger.periodOrderRevenuePaise();
     if (rev <= 0) return 0;
-    return Math.round((this.totalEstimatedMarginPaise() / rev) * 1000) / 10;
+    return Math.round((this.totalProfitPaise() / rev) * 1000) / 10;
   });
 
   readonly weightedAvgSellRatePaise = computed(() => {
@@ -881,8 +889,8 @@ export class AnalyticsTabComponent {
     const values = this.ledger.productSalesAnalytics().map((r) =>
       metric === 'BAGS'
         ? r.bagsSold
-        : metric === 'MARGIN'
-          ? Math.max(0, r.estimatedMarginPaise)
+        : metric === 'PROFIT'
+          ? Math.max(0, r.profitPaise)
           : r.revenuePaise,
     );
     return Math.max(1, ...values);
@@ -896,8 +904,8 @@ export class AnalyticsTabComponent {
       const val =
         metric === 'BAGS'
           ? r.bagsSold
-          : metric === 'MARGIN'
-            ? Math.max(0, r.estimatedMarginPaise)
+          : metric === 'PROFIT'
+            ? Math.max(0, r.profitPaise)
             : r.revenuePaise;
       return sum + val;
     }, 0);
@@ -907,8 +915,8 @@ export class AnalyticsTabComponent {
       const value =
         metric === 'BAGS'
           ? row.bagsSold
-          : metric === 'MARGIN'
-            ? Math.max(0, row.estimatedMarginPaise)
+          : metric === 'PROFIT'
+            ? Math.max(0, row.profitPaise)
             : row.revenuePaise;
       const fraction = total > 0 ? value / total : 0;
       const segLength = fraction * circumference;
@@ -985,13 +993,13 @@ export class AnalyticsTabComponent {
     Math.max(1, ...this.ledger.productSalesAnalytics().map((r) => r.wastageGrams)),
   );
 
-  productBarPct(row: { revenuePaise: number; bagsSold: number; estimatedMarginPaise: number }): number {
+  productBarPct(row: { revenuePaise: number; bagsSold: number; profitPaise: number }): number {
     const metric = this.productMetric();
     const value =
       metric === 'BAGS'
         ? row.bagsSold
-        : metric === 'MARGIN'
-          ? Math.max(0, row.estimatedMarginPaise)
+        : metric === 'PROFIT'
+          ? Math.max(0, row.profitPaise)
           : row.revenuePaise;
     return Math.round((value / this.maxProductMetricValue()) * 100);
   }

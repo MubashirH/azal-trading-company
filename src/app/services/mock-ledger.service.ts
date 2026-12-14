@@ -167,9 +167,9 @@ export class MockLedgerService {
   readonly orderedBagsByProduct = computed<Record<ProductType, number>>(() => {
     const counts: Record<ProductType, number> = {
       [ProductType.RASI]: 0,
-      [ProductType.ULTA_SANNA]: 0,
+      [ProductType.SANNA_MEDIUM]: 0,
       [ProductType.MEDIUM]: 0,
-      [ProductType.PREMIUM]: 0,
+      [ProductType.BEST_RASI]: 0,
     };
     for (const order of this.clientOrders()) {
       counts[order.productType] = (counts[order.productType] ?? 0) + order.bags;
@@ -180,9 +180,9 @@ export class MockLedgerService {
   readonly stockBagsByProduct = computed<Record<ProductType, number>>(() => {
     const counts: Record<ProductType, number> = {
       [ProductType.RASI]: 0,
-      [ProductType.ULTA_SANNA]: 0,
+      [ProductType.SANNA_MEDIUM]: 0,
       [ProductType.MEDIUM]: 0,
-      [ProductType.PREMIUM]: 0,
+      [ProductType.BEST_RASI]: 0,
     };
     for (const entry of this.inventoryEntries()) {
       counts[entry.productType] = (counts[entry.productType] ?? 0) + entry.bags;
@@ -438,7 +438,7 @@ export class MockLedgerService {
       const avgSellingRatePerKgPaise = kgSold > 0 ? Math.round(revenuePaise / kgSold) : 0;
       const avgPurchaseRatePerKgPaise =
         purchasedKg > 0 ? Math.round(purchasedCostPaise / purchasedKg) : 0;
-      const estimatedMarginPaise =
+      const profitPaise =
         kgSold > 0 ? revenuePaise - kgSold * avgPurchaseRatePerKgPaise : 0;
 
       const stockOnHandBags = stockByProd[productType] ?? 0;
@@ -463,7 +463,7 @@ export class MockLedgerService {
         balanceDuePaise,
         avgSellingRatePerKgPaise,
         avgPurchaseRatePerKgPaise,
-        estimatedMarginPaise,
+        profitPaise,
         purchasedBags,
         stockOnHandBags,
         sellThroughPct,
@@ -1296,14 +1296,14 @@ export class MockLedgerService {
         date: '2026-11-08',
         monthKey: '2026-11',
         sourceId: 'src-1',
-        productType: ProductType.ULTA_SANNA,
+        productType: ProductType.SANNA_MEDIUM,
         bags: 30, // 750 kg
         ratePerKgPaise: 5000, // ₹50.00/kg
         totalAmountPaise: 3_750_000, // ₹37,500.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
         paidAmountPaise: 2_500_000,
         balanceDuePaise: 1_250_000,
-        notes: 'November Ulta Sanna replenishment (Lot #KM-114)',
+        notes: 'November Sanna Medium replenishment (Lot #KM-114)',
         createdAt: '2026-11-08T09:30:00Z',
       },
       {
@@ -1311,14 +1311,14 @@ export class MockLedgerService {
         date: '2026-11-15',
         monthKey: '2026-11',
         sourceId: 'src-1',
-        productType: ProductType.PREMIUM,
+        productType: ProductType.BEST_RASI,
         bags: 20, // 500 kg
         ratePerKgPaise: 5000, // ₹50.00/kg
         totalAmountPaise: 2_500_000, // ₹25,000.00
         paymentMode: PaymentMode.PARTIAL_PAYMENT,
         paidAmountPaise: 2_000_000,
         balanceDuePaise: 500_000,
-        notes: 'November Premium stock (Lot #KM-118)',
+        notes: 'November Best Rasi stock (Lot #KM-118)',
         createdAt: '2026-11-15T11:00:00Z',
       },
       {
@@ -1362,7 +1362,7 @@ export class MockLedgerService {
         date: '2026-10-22',
         monthKey: '2026-10',
         clientId: 'cli-2',
-        productType: ProductType.ULTA_SANNA,
+        productType: ProductType.SANNA_MEDIUM,
         bags: 12,
         originalBags: 12,
         ratePerKgPaise: 5500, // ₹55.00/kg
@@ -1396,7 +1396,7 @@ export class MockLedgerService {
         date: '2026-11-19',
         monthKey: '2026-11',
         clientId: 'cli-4',
-        productType: ProductType.PREMIUM,
+        productType: ProductType.BEST_RASI,
         bags: 15,
         originalBags: 15,
         ratePerKgPaise: 5750, // ₹57.50/kg
@@ -1430,7 +1430,7 @@ export class MockLedgerService {
         date: '2026-12-09',
         monthKey: '2026-12',
         clientId: 'cli-2',
-        productType: ProductType.ULTA_SANNA,
+        productType: ProductType.SANNA_MEDIUM,
         bags: 4, // Ready to test editing down 4 -> 1 bag!
         originalBags: 4,
         ratePerKgPaise: 6000, // ₹60.00/kg
@@ -1600,7 +1600,7 @@ export class MockLedgerService {
         date: '2026-10-28',
         monthKey: '2026-10',
         clientId: 'cli-2',
-        productType: ProductType.ULTA_SANNA,
+        productType: ProductType.SANNA_MEDIUM,
         orderId: 'ord-2',
         wastageGrams: 12_000, // 12.0 kg
         status: WastageStatus.DEDUCTED,
@@ -1630,7 +1630,7 @@ export class MockLedgerService {
         date: '2026-11-27',
         monthKey: '2026-11',
         clientId: 'cli-4',
-        productType: ProductType.PREMIUM,
+        productType: ProductType.BEST_RASI,
         orderId: 'ord-4',
         wastageGrams: 15_500, // 15.5 kg
         status: WastageStatus.PENDING_SOURCE_RATE,
@@ -1658,7 +1658,7 @@ export class MockLedgerService {
         date: '2026-12-10',
         monthKey: '2026-12',
         clientId: 'cli-2',
-        productType: ProductType.ULTA_SANNA,
+        productType: ProductType.SANNA_MEDIUM,
         orderId: 'ord-6',
         wastageGrams: 9_000, // 9.0 kg
         status: WastageStatus.PENDING_SOURCE_RATE,

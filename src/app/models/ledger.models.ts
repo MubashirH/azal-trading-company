@@ -25,17 +25,17 @@ export type ExpenseCategory = (typeof ExpenseCategory)[keyof typeof ExpenseCateg
 
 export const ProductType = {
   RASI: 'Rasi',
-  ULTA_SANNA: 'Ulta Sanna',
+  SANNA_MEDIUM: 'Sanna Medium',
   MEDIUM: 'Medium',
-  PREMIUM: 'Premium',
+  BEST_RASI: 'Best Rasi',
 } as const;
 export type ProductType = (typeof ProductType)[keyof typeof ProductType];
 
 export const PRODUCT_TYPES: ProductType[] = [
   ProductType.RASI,
-  ProductType.ULTA_SANNA,
+  ProductType.SANNA_MEDIUM,
   ProductType.MEDIUM,
-  ProductType.PREMIUM,
+  ProductType.BEST_RASI,
 ];
 
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
@@ -177,7 +177,7 @@ export interface ProductSalesAnalytics {
   balanceDuePaise: number;
   avgSellingRatePerKgPaise: number;
   avgPurchaseRatePerKgPaise: number;
-  estimatedMarginPaise: number;
+  profitPaise: number;
   purchasedBags: number;
   stockOnHandBags: number;
   sellThroughPct: number;
