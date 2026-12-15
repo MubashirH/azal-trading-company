@@ -48,9 +48,6 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           <h1 class="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
             Ledger Overview
           </h1>
-          <p class="text-sm text-slate-500">
-            Single-source 25 kg bag stock, client orders, and source settlement summary
-          </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 pt-2 sm:pt-0">

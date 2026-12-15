@@ -152,8 +152,8 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     const productTh = el.querySelectorAll('thead th')[2];
     expect(productTh?.className).toContain('w-[92px]');
 
-    // Dates render in D.MM.YY format (e.g., 2026-12-09 -> 9.12.26)
-    expect(el.textContent).toContain('9.12.26');
+    // Dates render in "dd Mmm, yy" format (e.g., 2026-12-09 -> 09 Dec, 26)
+    expect(el.textContent).toContain('09 Dec, 26');
     expect(el.textContent).not.toContain('2026-12-09');
 
     // Default unit is Bags; ord-6 has 4 bags = 100 kg
@@ -214,6 +214,31 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     ledger.resetMockData(false);
     const fixture = TestBed.createComponent(InventoryTabComponent);
     fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    // 4 product-type stock KPI cards directly at the top of Inventory
+    const kpiCards = Array.from(
+      el.querySelectorAll('button[data-inventory-kpi]') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(kpiCards.length).toBe(PRODUCT_TYPES.length);
+    expect(kpiCards[0].textContent).toContain('Rasi');
+    expect(kpiCards[0].textContent).toContain('17');
+    expect(kpiCards[0].textContent).toContain('425 kg');
+    expect(kpiCards[1].textContent).toContain('Sanna Medium');
+    expect(kpiCards[1].textContent).toContain('16');
+    expect(kpiCards[2].textContent).toContain('Medium');
+    expect(kpiCards[2].textContent).toContain('3');
+    expect(kpiCards[3].textContent).toContain('Best Rasi');
+    expect(kpiCards[3].textContent).toContain('5');
+
+    // Clicking a product KPI card filters visible inventory entries, clicking again resets
+    kpiCards[0].click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.selectedProductFilter()).toBe(ProductType.RASI);
+    expect(fixture.componentInstance.visibleEntries().every((e) => e.productType === ProductType.RASI)).toBe(true);
+    kpiCards[0].click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.selectedProductFilter()).toBe('ALL');
 
     fixture.componentInstance.openAddInventoryModal();
     fixture.detectChanges();
@@ -222,8 +247,9 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       .find((de) => de.componentInstance instanceof AddInventoryModalComponent)
       ?.componentInstance as AddInventoryModalComponent;
     expect(modalComp.inventoryForm.controls.date.value).toBe(getTodayIsoDate());
-    expect(modalComp.inventoryForm.controls.paymentMode.value).toBe(PaymentMode.PARTIAL_PAYMENT);
     expect(fixture.nativeElement.textContent).not.toContain('Single Source');
+    expect(fixture.nativeElement.textContent).not.toContain('Settlement Mode');
+    expect(fixture.nativeElement.textContent).not.toContain('Initial Paid Amount');
     modalComp.close();
     fixture.detectChanges();
 
@@ -430,7 +456,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(row1Cells[0].getAttribute('rowspan')).toBe('2'); // Client
     expect(row1Cells[0].textContent).toContain('Annapurna Traders');
     expect(row1Cells[1].getAttribute('rowspan')).toBe('2'); // Date
-    expect(row1Cells[1].textContent?.trim()).toBe('14.12.26');
+    expect(row1Cells[1].textContent?.trim()).toBe('14 Dec, 26');
     expect(row1Cells[2].textContent).toContain('Rasi');
     expect(row1Cells[5].textContent).toContain('₹3,125.00'); // Line Total 1
     expect(row1Cells[6].getAttribute('rowspan')).toBe('2'); // Accumulated Order Total
@@ -485,7 +511,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     // Deleting the grouped order restores all 3 remaining bags back to stock
     comp.openDeleteOrderModal(updatedGroup);
     fixture.detectChanges();
-    expect(el.textContent).toContain('14.12.26');
+    expect(el.textContent).toContain('14 Dec, 26');
     expect(el.textContent).toContain('Products (2)');
 
     comp.confirmDeleteOrder();
@@ -494,5 +520,234 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(comp.filteredOrderGroups().find((g) => g.groupKey === 'cli-1|2026-12-14')).toBeUndefined();
     expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock);
     expect(ledger.getProductStockBags(ProductType.BEST_RASI)).toBe(initialBestRasiStock);
+  });
+
+  it('supports multi-product Add Inventory form, groups same-date inventory rows with Bags/Kgs switch, and handles group payments & delete', async () => {
+    await TestBed.configureTestingModule({
+      imports: [InventoryTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
+    const initialRasiStock = ledger.getProductStockBags(ProductType.RASI);
+    const initialMediumStock = ledger.getProductStockBags(ProductType.MEDIUM);
+
+    const fixture = TestBed.createComponent(InventoryTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // Verify 10-column headers (no Month, no Source, no Kg Eqv)
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers[0]).toBe('Date');
+    expect(headers[1]).toBe('Product');
+    expect(headers[3]).toBe('Rate/kg');
+    expect(headers[4]).toBe('Total');
+    expect(headers[5]).toBe('Batch Total');
+    expect(headers[6]).toBe('Paid');
+    expect(headers[7]).toBe('Balance');
+    expect(headers[8]).toBe('Status');
+    expect(headers[9]).toBe('Actions');
+    expect(headers).not.toContain('Month');
+    expect(headers).not.toContain('Source');
+    expect(headers).not.toContain('Kg Eqv');
+    expect(headers.length).toBe(10);
+
+    // Open Add Inventory modal & verify all 4 product inputs
+    comp.openAddInventoryModal();
+    fixture.detectChanges();
+
+    const modalComp = fixture.debugElement.children
+      .find((de) => de.componentInstance instanceof AddInventoryModalComponent)
+      ?.componentInstance as AddInventoryModalComponent;
+
+    expect(el.querySelectorAll('[data-inventory-product-row]').length).toBe(PRODUCT_TYPES.length);
+    for (const pt of PRODUCT_TYPES) {
+      expect(el.querySelector(`input[aria-label="${pt} inventory bags"]`)).not.toBeNull();
+      expect(el.querySelector(`input[aria-label="${pt} inventory rate per kg"]`)).not.toBeNull();
+    }
+
+    // Enter 2 products on 2026-12-15: Rasi 4b @ ₹50 (₹5,000) + Medium 6b @ ₹52 (₹7,800) = ₹12,800 (Paid ₹0 initially)
+    modalComp.inventoryForm.controls.date.setValue('2026-12-15');
+    const rasiRow = modalComp.getProductLineControl(ProductType.RASI);
+    rasiRow.controls.bags.setValue(4);
+    rasiRow.controls.ratePerKgRupees.setValue(50);
+
+    const mediumRow = modalComp.getProductLineControl(ProductType.MEDIUM);
+    mediumRow.controls.bags.setValue(6);
+    mediumRow.controls.ratePerKgRupees.setValue(52);
+    fixture.detectChanges();
+
+    expect(modalComp.inventoryForm.valid).toBe(true);
+    expect(modalComp.livePreview().activeProductCount).toBe(2);
+    expect(modalComp.livePreview().totalBags).toBe(10);
+    expect(modalComp.livePreview().totalKg).toBe(250);
+    expect(modalComp.livePreview().totalPaise).toBe(1_280_000);
+
+    modalComp.submitInventory();
+    fixture.detectChanges();
+
+    expect(ledger.addInventoryModalOpen()).toBe(false);
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock + 4);
+    expect(ledger.getProductStockBags(ProductType.MEDIUM)).toBe(initialMediumStock + 6);
+
+    // Table renders a single grouped tbody for 2026-12-15 with 2 product rows
+    const groupTbody = el.querySelector('tbody[data-inventory-group="2026-12-15"]');
+    expect(groupTbody).not.toBeNull();
+
+    const rows = Array.from(groupTbody!.querySelectorAll('tr'));
+    expect(rows.length).toBe(2);
+
+    const row1Cells = Array.from(rows[0].querySelectorAll('td'));
+    expect(row1Cells.length).toBe(10);
+    expect(row1Cells[0].getAttribute('rowspan')).toBe('2'); // Date
+    expect(row1Cells[0].textContent?.trim()).toBe('15 Dec, 26');
+    expect(row1Cells[1].textContent).toContain('Rasi');
+    expect(row1Cells[2].textContent).toContain('4 bags');
+    expect(row1Cells[4].textContent).toContain('₹5,000.00'); // Line Total 1
+    expect(row1Cells[5].getAttribute('rowspan')).toBe('2'); // Batch Total
+    expect(row1Cells[5].textContent).toContain('₹12,800.00');
+    expect(row1Cells[6].getAttribute('rowspan')).toBe('2'); // Paid
+    expect(row1Cells[6].textContent).toContain('₹0.00');
+    expect(row1Cells[7].getAttribute('rowspan')).toBe('2'); // Balance
+    expect(row1Cells[7].textContent).toContain('₹12,800.00');
+    expect(row1Cells[8].getAttribute('rowspan')).toBe('2'); // Status
+    expect(row1Cells[8].textContent).toContain('PARTIAL');
+    expect(row1Cells[9].getAttribute('rowspan')).toBe('2'); // Actions
+
+    const row2Cells = Array.from(rows[1].querySelectorAll('td'));
+    expect(row2Cells.length).toBe(4);
+    expect(row2Cells[0].textContent).toContain('Medium');
+    expect(row2Cells[1].textContent).toContain('6 bags');
+    expect(row2Cells[2].textContent).toContain('₹52.00');
+    expect(row2Cells[3].textContent).toContain('₹7,800.00');
+
+    // Toggle header unit switch to Kgs (4 bags -> 100 kg, 6 bags -> 150 kg)
+    const kgsBtn = Array.from(el.querySelectorAll('thead th button')).find(
+      (b) => b.textContent?.trim() === 'Kgs',
+    ) as HTMLButtonElement;
+    expect(kgsBtn).toBeTruthy();
+    kgsBtn.click();
+    fixture.detectChanges();
+    expect(row1Cells[2].textContent).toContain('100 kg');
+    expect(row2Cells[1].textContent).toContain('150 kg');
+
+    // Pay remaining ₹6,800 across the grouped batch
+    const group = comp.groupedInventory().find((g) => g.groupKey === '2026-12-15')!;
+    comp.openPaymentModal(group);
+    fixture.detectChanges();
+    comp.submitPayment();
+    fixture.detectChanges();
+
+    const settledGroup = comp.groupedInventory().find((g) => g.groupKey === '2026-12-15')!;
+    expect(settledGroup.balanceDuePaise).toBe(0);
+    expect(settledGroup.paidAmountPaise).toBe(1_280_000);
+
+    // Delete the grouped batch & confirm both products' stock reverts cleanly
+    comp.openDeleteModal(settledGroup);
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Products (2)');
+    comp.confirmDelete();
+    fixture.detectChanges();
+
+    expect(comp.groupedInventory().find((g) => g.groupKey === '2026-12-15')).toBeUndefined();
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock);
+    expect(ledger.getProductStockBags(ProductType.MEDIUM)).toBe(initialMediumStock);
+  });
+
+  it('edits inventory batch bags, rates, and products with minimum-stock guard and payment cap synchronization', async () => {
+    await TestBed.configureTestingModule({
+      imports: [InventoryTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
+    const initialRasiStock = ledger.getProductStockBags(ProductType.RASI); // 17
+    const initialSannaStock = ledger.getProductStockBags(ProductType.SANNA_MEDIUM); // 16
+
+    const fixture = TestBed.createComponent(InventoryTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // Click Edit button on 2026-12-02 (inv-3: Sanna Medium 30b @ ₹52 = ₹39,000, paid ₹20,000; 14b sold -> min 14b)
+    const editBtn = el.querySelector(
+      'button[aria-label="Edit inventory batch from 02 Dec, 26"]',
+    ) as HTMLButtonElement;
+    expect(editBtn).not.toBeNull();
+    editBtn.click();
+    fixture.detectChanges();
+
+    expect(comp.editingGroup()?.groupKey).toBe('2026-12-02');
+    expect(el.querySelectorAll('[data-edit-inventory-product-row]').length).toBe(PRODUCT_TYPES.length);
+
+    const sannaCtrl = comp.getEditProductLineControl(ProductType.SANNA_MEDIUM);
+    expect(sannaCtrl.controls.bags.value).toBe(30);
+    expect(sannaCtrl.controls.ratePerKgRupees.value).toBe(52);
+
+    // Reducing Sanna Medium below 14 bags (already sold) must fail validation
+    sannaCtrl.controls.bags.setValue(10);
+    fixture.detectChanges();
+    expect(comp.editForm.hasError('belowMinStock')).toBe(true);
+    expect(el.textContent).toContain('Min 14 Sanna Medium bags required');
+
+    // Update Sanna Medium to 20 bags @ ₹54 (₹27,000) and add Rasi 5 bags @ ₹50 (₹6,250) -> Total ₹33,250, Paid ₹20,000, Balance ₹13,250
+    sannaCtrl.controls.bags.setValue(20);
+    sannaCtrl.controls.ratePerKgRupees.setValue(54);
+    const rasiCtrl = comp.getEditProductLineControl(ProductType.RASI);
+    rasiCtrl.controls.bags.setValue(5);
+    rasiCtrl.controls.ratePerKgRupees.setValue(50);
+    fixture.detectChanges();
+
+    expect(comp.editForm.valid).toBe(true);
+    expect(comp.editPreview()?.totalBags).toBe(25);
+    expect(comp.editPreview()?.totalPaise).toBe(3_325_000);
+    expect(comp.editPreview()?.effectivePaidPaise).toBe(2_000_000);
+    expect(comp.editPreview()?.balancePaise).toBe(1_325_000);
+    expect(comp.editPreview()?.paidAdjusted).toBe(false);
+
+    comp.submitEdit();
+    fixture.detectChanges();
+
+    expect(comp.editingGroup()).toBeNull();
+    expect(ledger.getProductStockBags(ProductType.SANNA_MEDIUM)).toBe(initialSannaStock - 10);
+    expect(ledger.getProductStockBags(ProductType.RASI)).toBe(initialRasiStock + 5);
+
+    const updatedBatch = comp.groupedInventory().find((g) => g.groupKey === '2026-12-02')!;
+    expect(updatedBatch.lines.length).toBe(2);
+    expect(updatedBatch.totalBags).toBe(25);
+    expect(updatedBatch.totalAmountPaise).toBe(3_325_000);
+    expect(updatedBatch.paidAmountPaise).toBe(2_000_000);
+    expect(updatedBatch.balanceDuePaise).toBe(1_325_000);
+
+    // Editing a settled batch downward caps recorded paid & syncs paymentRecords
+    const octMediumBatch = comp.groupedInventory().find((g) => g.groupKey === '2026-10-14')!; // Medium 15b @ ₹48 = ₹18,000 paid full (12b sold -> min 12b)
+    comp.openEditModal(octMediumBatch);
+    fixture.detectChanges();
+
+    const mediumCtrl = comp.getEditProductLineControl(ProductType.MEDIUM);
+    mediumCtrl.controls.bags.setValue(12);
+    mediumCtrl.controls.ratePerKgRupees.setValue(45); // 12 * 25 * 45 = ₹13,500 (< ₹18,000 paid)
+    fixture.detectChanges();
+
+    expect(comp.editPreview()?.paidAdjusted).toBe(true);
+    expect(comp.editPreview()?.effectivePaidPaise).toBe(1_350_000);
+
+    comp.submitEdit();
+    fixture.detectChanges();
+
+    const revisedOctBatch = comp.groupedInventory().find((g) => g.groupKey === '2026-10-14')!;
+    expect(revisedOctBatch.totalAmountPaise).toBe(1_350_000);
+    expect(revisedOctBatch.paidAmountPaise).toBe(1_350_000);
+    expect(revisedOctBatch.balanceDuePaise).toBe(0);
+    const batchPaymentSum = ledger
+      .getPaymentsForTargets(
+        'INVENTORY',
+        revisedOctBatch.lines.map((l) => l.id),
+      )
+      .reduce((s, p) => s + p.amountPaise, 0);
+    expect(batchPaymentSum).toBe(1_350_000);
   });
 });

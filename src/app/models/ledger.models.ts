@@ -199,6 +199,18 @@ export interface OrderGroup {
   overpaymentPaise: number;
 }
 
+export interface InventoryGroup {
+  groupKey: string; // `${date}`
+  date: string; // YYYY-MM-DD
+  monthKey: string; // YYYY-MM
+  sourceId: string;
+  lines: InventoryEntry[];
+  totalBags: number;
+  totalAmountPaise: number;
+  paidAmountPaise: number;
+  balanceDuePaise: number;
+}
+
 export interface ExpenseEntry {
   id: string;
   date: string; // YYYY-MM-DD

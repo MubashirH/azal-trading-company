@@ -218,8 +218,23 @@ export function formatMonthKey(monthKey: string): string {
   });
 }
 
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
 /**
- * Formats an ISO YYYY-MM-DD date string as D.MM.YY (e.g., "2026-12-09" -> "9.12.26").
+ * Formats an ISO YYYY-MM-DD date string as "dd Mmm, yy" (e.g., "2026-09-12" -> "12 Sep, 26").
  */
 export function formatDateShort(dateStr: string | null | undefined): string {
   if (!dateStr) {
@@ -230,9 +245,13 @@ export function formatDateShort(dateStr: string | null | undefined): string {
     return dateStr;
   }
   const [, yearStr, monthStr, dayStr] = match;
-  const day = Number(dayStr);
+  const monthIdx = Number(monthStr) - 1;
+  if (monthIdx < 0 || monthIdx > 11) {
+    return dateStr;
+  }
+  const monthAbbr = SHORT_MONTHS[monthIdx];
   const shortYear = yearStr.slice(-2);
-  return `${day}.${monthStr}.${shortYear}`;
+  return `${dayStr} ${monthAbbr}, ${shortYear}`;
 }
 
 /**

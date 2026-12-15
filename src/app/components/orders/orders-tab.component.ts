@@ -71,10 +71,6 @@ export type EditOrderBagLineForm = FormGroup<{
           <h1 class="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
             Client Orders & Bag Returns
           </h1>
-          <p class="text-sm text-slate-500">
-            Create 25 kg bag orders at per-kg rates, record follow-up payments, or edit bags downward
-            to return stock.
-          </p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">

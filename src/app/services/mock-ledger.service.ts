@@ -601,6 +601,13 @@ export class MockLedgerService {
       .sort((a, b) => b.date.localeCompare(a.date));
   }
 
+  getPaymentsForTargets(targetType: 'INVENTORY' | 'ORDER', targetIds: string[]): PaymentRecord[] {
+    const idSet = new Set(targetIds);
+    return this.paymentRecords()
+      .filter((p) => p.targetType === targetType && idSet.has(p.targetId))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
   getOrderPaymentsForClient(clientId: string): PaymentRecord[] {
     return this.paymentRecords()
       .filter((p) => p.targetType === 'ORDER' && p.partyId === clientId)
@@ -758,6 +765,119 @@ export class MockLedgerService {
     return { ok: true, data: newEntry };
   }
 
+  addInventoryEntriesBatch(input: {
+    date: string;
+    sourceId: string;
+    items: { productType: ProductType; bags: number; ratePerKgPaise: number }[];
+    paymentMode: PaymentMode;
+    paidAmountPaise: number;
+    notes?: string;
+  }): ActionResult<InventoryEntry[]> {
+    const activeItems = input.items
+      .map((item) => ({
+        productType: item.productType,
+        bags: Math.trunc(item.bags || 0),
+        ratePerKgPaise: Math.trunc(item.ratePerKgPaise || 0),
+      }))
+      .filter((item) => item.bags > 0);
+
+    if (activeItems.length === 0) {
+      return { ok: false, error: 'Enter at least 1 bag for at least one product type.' };
+    }
+
+    for (const item of activeItems) {
+      if (item.ratePerKgPaise <= 0) {
+        return {
+          ok: false,
+          error: `Rate per kg for ${item.productType} must be greater than ₹0.00.`,
+        };
+      }
+    }
+
+    const lineTotals = activeItems.map((item) =>
+      calculateBagTotalPaise(item.bags, item.ratePerKgPaise),
+    );
+    const grandTotalPaise = lineTotals.reduce((sum, t) => sum + t, 0);
+
+    if (
+      input.paymentMode === PaymentMode.PARTIAL_PAYMENT &&
+      (input.paidAmountPaise < 0 || input.paidAmountPaise >= grandTotalPaise)
+    ) {
+      return {
+        ok: false,
+        error: 'Partial payment must be at least ₹0.00 and strictly less than grand total.',
+      };
+    }
+
+    const monthKey = dateToMonthKey(input.date);
+    const now = new Date().toISOString();
+    let remainingPaid =
+      input.paymentMode === PaymentMode.FULL_PAYMENT
+        ? grandTotalPaise
+        : Math.max(0, Math.trunc(input.paidAmountPaise));
+
+    const createdEntries: InventoryEntry[] = [];
+    const createdPayments: PaymentRecord[] = [];
+
+    for (let i = 0; i < activeItems.length; i += 1) {
+      const item = activeItems[i];
+      const totalAmountPaise = lineTotals[i];
+      const linePaid =
+        input.paymentMode === PaymentMode.FULL_PAYMENT
+          ? totalAmountPaise
+          : Math.min(remainingPaid, totalAmountPaise);
+      remainingPaid -= linePaid;
+
+      const id = this.nextId('inv');
+      const newEntry: InventoryEntry = {
+        id,
+        date: input.date,
+        monthKey,
+        sourceId: input.sourceId,
+        productType: item.productType,
+        bags: item.bags,
+        ratePerKgPaise: item.ratePerKgPaise,
+        totalAmountPaise,
+        paymentMode: input.paymentMode,
+        paidAmountPaise: linePaid,
+        balanceDuePaise: Math.max(0, totalAmountPaise - linePaid),
+        notes: input.notes?.trim() || undefined,
+        createdAt: now,
+      };
+      createdEntries.push(newEntry);
+
+      if (linePaid > 0) {
+        createdPayments.push({
+          id: this.nextId('pay'),
+          date: input.date,
+          monthKey,
+          targetType: 'INVENTORY',
+          targetId: id,
+          partyId: input.sourceId,
+          amountPaise: linePaid,
+          notes:
+            input.paymentMode === PaymentMode.FULL_PAYMENT
+              ? 'Full settlement at stock receipt'
+              : 'Initial partial payment at stock receipt',
+          createdAt: now,
+        });
+      }
+    }
+
+    this.inventoryEntries.update((list) => [...createdEntries, ...list]);
+    if (createdPayments.length > 0) {
+      this.paymentRecords.update((list) => [...createdPayments, ...list]);
+    }
+
+    const totalBags = activeItems.reduce((sum, i) => sum + i.bags, 0);
+    const summaryLabel =
+      createdEntries.length === 1
+        ? `Added ${totalBags} bags (${createdEntries[0].productType}) to inventory.`
+        : `Added ${createdEntries.length} product stock lines (${totalBags} bags • ${bagsToKg(totalBags)} kg).`;
+    this.showToast(summaryLabel);
+    return { ok: true, data: createdEntries };
+  }
+
   recordInventoryPayment(input: {
     inventoryId: string;
     date: string;
@@ -808,6 +928,80 @@ export class MockLedgerService {
     return { ok: true };
   }
 
+  recordInventoryGroupPayment(input: {
+    entryIds: string[];
+    date: string;
+    amountPaise: number;
+    notes?: string;
+  }): ActionResult {
+    const idSet = new Set(input.entryIds);
+    const openEntries = this.inventoryEntries()
+      .filter((e) => idSet.has(e.id) && e.balanceDuePaise > 0)
+      .sort(
+        (a, b) =>
+          PRODUCT_TYPES.indexOf(a.productType) - PRODUCT_TYPES.indexOf(b.productType) ||
+          a.id.localeCompare(b.id),
+      );
+
+    if (openEntries.length === 0) {
+      return { ok: false, error: 'No open balance remaining on this inventory batch.' };
+    }
+
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Payment amount must be greater than ₹0.00.' };
+    }
+
+    const totalOpenDue = openEntries.reduce((sum, e) => sum + e.balanceDuePaise, 0);
+    if (amountPaise > totalOpenDue) {
+      return { ok: false, error: 'Payment exceeds remaining batch balance due.' };
+    }
+
+    let remaining = amountPaise;
+    const allocations = new Map<string, number>();
+    for (const entry of openEntries) {
+      if (remaining <= 0) break;
+      const alloc = Math.min(remaining, entry.balanceDuePaise);
+      allocations.set(entry.id, alloc);
+      remaining -= alloc;
+    }
+
+    this.inventoryEntries.update((list) =>
+      list.map((e) => {
+        const alloc = allocations.get(e.id);
+        if (!alloc) return e;
+        const newPaid = e.paidAmountPaise + alloc;
+        return {
+          ...e,
+          paidAmountPaise: newPaid,
+          balanceDuePaise: Math.max(0, e.totalAmountPaise - newPaid),
+        };
+      }),
+    );
+
+    const monthKey = dateToMonthKey(input.date);
+    const now = new Date().toISOString();
+    const newPayments: PaymentRecord[] = [];
+    for (const [targetId, alloc] of allocations.entries()) {
+      const entry = openEntries.find((e) => e.id === targetId)!;
+      newPayments.push({
+        id: this.nextId('pay'),
+        date: input.date,
+        monthKey,
+        targetType: 'INVENTORY',
+        targetId,
+        partyId: entry.sourceId,
+        amountPaise: alloc,
+        notes: input.notes?.trim() || 'Follow-up source payment',
+        createdAt: now,
+      });
+    }
+
+    this.paymentRecords.update((list) => [...newPayments, ...list]);
+    this.showToast('Recorded follow-up payment to source.');
+    return { ok: true };
+  }
+
   deleteInventoryEntry(inventoryId: string): ActionResult {
     const entry = this.inventoryEntries().find((e) => e.id === inventoryId);
     if (!entry) {
@@ -824,6 +1018,180 @@ export class MockLedgerService {
       'info',
     );
     return { ok: true };
+  }
+
+  deleteInventoryGroup(entryIds: string[]): ActionResult {
+    const idSet = new Set(entryIds);
+    const matching = this.inventoryEntries().filter((e) => idSet.has(e.id));
+    if (matching.length === 0) {
+      return { ok: false, error: 'Inventory batch not found.' };
+    }
+
+    const totalBags = matching.reduce((sum, e) => sum + e.bags, 0);
+    this.inventoryEntries.update((list) => list.filter((e) => !idSet.has(e.id)));
+    this.paymentRecords.update((list) =>
+      list.filter((p) => !(p.targetType === 'INVENTORY' && idSet.has(p.targetId))),
+    );
+
+    this.showToast(
+      `Deleted inventory batch (${totalBags} ${totalBags === 1 ? 'bag' : 'bags'} • ${bagsToKg(totalBags)} kg).`,
+      'info',
+    );
+    return { ok: true };
+  }
+
+  getMinAllowedInventoryBags(entryIds: string[], productType: ProductType): number {
+    const idSet = new Set(entryIds);
+    const existingBatchBags = this.inventoryEntries()
+      .filter((e) => idSet.has(e.id) && e.productType === productType)
+      .reduce((sum, e) => sum + e.bags, 0);
+    const currentStock = this.getProductStockBags(productType);
+    return Math.max(0, existingBatchBags - currentStock);
+  }
+
+  editInventoryGroup(input: {
+    entryIds: string[];
+    date: string;
+    items: { productType: ProductType; bags: number; ratePerKgPaise: number }[];
+    notes?: string;
+  }): ActionResult<InventoryEntry[]> {
+    const oldIdSet = new Set(input.entryIds);
+    const existingEntries = this.inventoryEntries().filter((e) => oldIdSet.has(e.id));
+    if (existingEntries.length === 0) {
+      return { ok: false, error: 'Inventory batch not found.' };
+    }
+
+    const activeItems = input.items
+      .map((item) => ({
+        productType: item.productType,
+        bags: Math.trunc(item.bags || 0),
+        ratePerKgPaise: Math.trunc(item.ratePerKgPaise || 0),
+      }))
+      .filter((item) => item.bags > 0);
+
+    if (activeItems.length === 0) {
+      return {
+        ok: false,
+        error: 'Inventory batch must keep at least 1 bag across its products.',
+      };
+    }
+
+    for (const item of activeItems) {
+      if (item.ratePerKgPaise <= 0) {
+        return {
+          ok: false,
+          error: `Rate per kg for ${item.productType} must be greater than ₹0.00.`,
+        };
+      }
+    }
+
+    // Validate resulting stock per product does not go negative
+    const newBagsByProduct = new Map<ProductType, number>();
+    for (const item of activeItems) {
+      newBagsByProduct.set(
+        item.productType,
+        (newBagsByProduct.get(item.productType) ?? 0) + item.bags,
+      );
+    }
+
+    for (const pt of PRODUCT_TYPES) {
+      const minRequired = this.getMinAllowedInventoryBags(input.entryIds, pt);
+      const proposedBags = newBagsByProduct.get(pt) ?? 0;
+      if (proposedBags < minRequired) {
+        return {
+          ok: false,
+          error: `Cannot reduce ${pt} below ${minRequired} ${minRequired === 1 ? 'bag' : 'bags'} (already allocated to client orders).`,
+        };
+      }
+    }
+
+    const lineTotals = activeItems.map((item) =>
+      calculateBagTotalPaise(item.bags, item.ratePerKgPaise),
+    );
+    const newGrandTotalPaise = lineTotals.reduce((sum, t) => sum + t, 0);
+    const previousPaidPaise = existingEntries.reduce((sum, e) => sum + e.paidAmountPaise, 0);
+    const effectivePaidPaise = Math.min(previousPaidPaise, newGrandTotalPaise);
+    const excessPaidPaise = Math.max(0, previousPaidPaise - newGrandTotalPaise);
+
+    const monthKey = dateToMonthKey(input.date);
+    const sourceId = existingEntries[0].sourceId;
+    const now = new Date().toISOString();
+    const existingByProduct = new Map<ProductType, InventoryEntry[]>();
+    for (const e of existingEntries) {
+      const list = existingByProduct.get(e.productType) ?? [];
+      list.push(e);
+      existingByProduct.set(e.productType, list);
+    }
+
+    let remainingPaid = effectivePaidPaise;
+    const paymentMode =
+      effectivePaidPaise >= newGrandTotalPaise
+        ? PaymentMode.FULL_PAYMENT
+        : PaymentMode.PARTIAL_PAYMENT;
+
+    const updatedEntries: InventoryEntry[] = activeItems.map((item, idx) => {
+      const reused = existingByProduct.get(item.productType)?.shift();
+      const totalAmountPaise = lineTotals[idx];
+      const linePaid = Math.min(remainingPaid, totalAmountPaise);
+      remainingPaid -= linePaid;
+
+      return {
+        id: reused?.id ?? this.nextId('inv'),
+        date: input.date,
+        monthKey,
+        sourceId,
+        productType: item.productType,
+        bags: item.bags,
+        ratePerKgPaise: item.ratePerKgPaise,
+        totalAmountPaise,
+        paymentMode,
+        paidAmountPaise: linePaid,
+        balanceDuePaise: Math.max(0, totalAmountPaise - linePaid),
+        notes: input.notes?.trim() || undefined,
+        createdAt: reused?.createdAt ?? now,
+      };
+    });
+
+    const firstSurvivingId = updatedEntries[0].id;
+    const survivingIdSet = new Set(updatedEntries.map((e) => e.id));
+
+    this.inventoryEntries.update((list) => {
+      const remaining = list.filter((e) => !oldIdSet.has(e.id));
+      return [...updatedEntries, ...remaining];
+    });
+
+    // Re-point orphaned payments & trim excess paid if revised total dropped below prior paid
+    this.paymentRecords.update((list) => {
+      let toTrim = excessPaidPaise;
+      const result: PaymentRecord[] = [];
+      for (const p of list) {
+        if (p.targetType !== 'INVENTORY' || !oldIdSet.has(p.targetId)) {
+          result.push(p);
+          continue;
+        }
+        const targetId = survivingIdSet.has(p.targetId) ? p.targetId : firstSurvivingId;
+        if (toTrim > 0) {
+          const reduction = Math.min(toTrim, p.amountPaise);
+          toTrim -= reduction;
+          const remainingAmount = p.amountPaise - reduction;
+          if (remainingAmount > 0) {
+            result.push({ ...p, targetId, amountPaise: remainingAmount });
+          }
+        } else {
+          result.push({ ...p, targetId });
+        }
+      }
+      return result;
+    });
+
+    const totalBags = activeItems.reduce((sum, i) => sum + i.bags, 0);
+    const paidAdjustNote =
+      excessPaidPaise > 0 ? ' Paid amount adjusted to match revised total.' : '';
+    this.showToast(
+      `Updated inventory batch (${totalBags} ${totalBags === 1 ? 'bag' : 'bags'} • ${bagsToKg(totalBags)} kg).${paidAdjustNote}`,
+      excessPaidPaise > 0 ? 'warning' : 'success',
+    );
+    return { ok: true, data: updatedEntries };
   }
 
   // ---------- Client Order Actions ----------

@@ -59,10 +59,11 @@ describe('ledger-math.util', () => {
     expect(calculateNetSourcePayablePaise(14950000, 11300000, 131425)).toBe(3518575);
   });
 
-  it('formats ISO YYYY-MM-DD dates as D.MM.YY', () => {
-    expect(formatDateShort('2026-12-09')).toBe('9.12.26');
-    expect(formatDateShort('2026-01-05')).toBe('5.01.26');
-    expect(formatDateShort('2026-10-22')).toBe('22.10.26');
+  it('formats ISO YYYY-MM-DD dates as dd Mmm, yy', () => {
+    expect(formatDateShort('2026-09-12')).toBe('12 Sep, 26');
+    expect(formatDateShort('2026-12-09')).toBe('09 Dec, 26');
+    expect(formatDateShort('2026-01-05')).toBe('05 Jan, 26');
+    expect(formatDateShort('2026-10-22')).toBe('22 Oct, 26');
     expect(formatDateShort('')).toBe('');
   });
 });
