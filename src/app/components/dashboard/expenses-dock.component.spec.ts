@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ExpenseCategory } from '../../models/ledger.models';
+import { ExpenseCategory, PartyType } from '../../models/ledger.models';
 import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { ExpensesDockComponent } from './expenses-dock.component';
@@ -144,5 +144,80 @@ describe('ExpensesDockComponent', () => {
     comp.updateTodayExpense(todayMisc);
     fixture.detectChanges();
     expect(ledger.todayExpensesPaise()).toBe(32_000 + 50_000 + 20_000);
+  });
+
+  it('places date and searchable client picker in a flex box, supports selecting a client or No Client, and records clientId on expenses', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ExpensesDockComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const cli1 = ledger.saveParty({
+      name: 'Annapurna Traders',
+      type: PartyType.CLIENT,
+      location: 'Yeshwantpura',
+    }).data!;
+    const cli2 = ledger.saveParty({
+      name: 'Metro Fresh Mart',
+      type: PartyType.CLIENT,
+      location: 'Nelamangala',
+    }).data!;
+
+    const fixture = TestBed.createComponent(ExpensesDockComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    comp.toggleExpanded();
+    fixture.detectChanges();
+
+    // Date and Client live inside a flex box
+    const dateClientRow = el.querySelector('[data-expense-date-client-row]') as HTMLElement;
+    expect(dateClientRow).not.toBeNull();
+    expect(dateClientRow.className).toContain('flex');
+    expect(dateClientRow.querySelector('input[aria-label="Expense date"]')).not.toBeNull();
+
+    const clientTrigger = dateClientRow.querySelector(
+      'button[aria-label="Select expense client"]',
+    ) as HTMLButtonElement;
+    expect(clientTrigger).not.toBeNull();
+    expect(clientTrigger.textContent).toContain('No Client');
+
+    // Open searchable dropdown -> first option is No Client (General), search filters clients
+    clientTrigger.click();
+    fixture.detectChanges();
+
+    const options = Array.from(
+      el.querySelectorAll('[data-expense-client-options] button') as NodeListOf<HTMLButtonElement>,
+    );
+    expect(options[0]?.textContent).toContain('No Client (General)');
+    expect(options.length).toBe(3);
+
+    comp.clientSearch.set('Metro');
+    fixture.detectChanges();
+    expect(comp.filteredClients().map((c) => c.id)).toEqual([cli2.id]);
+
+    // Select Metro Fresh Mart and record Petrol expense
+    comp.selectClient(cli2.id);
+    fixture.detectChanges();
+    expect(clientTrigger.textContent).toContain('Metro Fresh Mart');
+
+    comp.petrolAmount.set('300');
+    comp.saveExpense(ExpenseCategory.PETROL);
+    fixture.detectChanges();
+    expect(ledger.expenseEntries()[0]?.clientId).toBe(cli2.id);
+    expect(ledger.expenseEntries()[0]?.amountPaise).toBe(30_000);
+
+    // Switch back to No Client (General) and record Labour expense (unattributed)
+    comp.selectClient(null);
+    fixture.detectChanges();
+    expect(clientTrigger.textContent).toContain('No Client');
+
+    comp.labourAmount.set('450');
+    comp.saveExpense(ExpenseCategory.LABOUR);
+    fixture.detectChanges();
+    expect(ledger.expenseEntries()[0]?.clientId).toBeUndefined();
+    expect(ledger.expenseEntries()[0]?.amountPaise).toBe(45_000);
+    expect(cli1.id).toBeTruthy();
   });
 });

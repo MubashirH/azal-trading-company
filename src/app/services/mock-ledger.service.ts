@@ -2030,18 +2030,21 @@ export class MockLedgerService {
     date: string;
     category: ExpenseCategory;
     amountPaise: number;
+    clientId?: string | null;
   }): ActionResult<ExpenseEntry> {
     const amountPaise = Math.trunc(input.amountPaise);
     if (amountPaise <= 0) {
       return { ok: false, error: 'Expense amount must be greater than ₹0.00.' };
     }
     const date = input.date?.trim() || getTodayIsoDate();
+    const clientId = input.clientId?.trim() || undefined;
     const entry: ExpenseEntry = {
       id: this.nextId('exp'),
       date,
       monthKey: dateToMonthKey(date),
       category: input.category,
       amountPaise,
+      clientId,
       createdAt: new Date().toISOString(),
     };
 
@@ -2052,13 +2055,17 @@ export class MockLedgerService {
       LABOUR: 'Labour',
       MISCELLANEOUS: 'Miscellaneous',
     };
-    this.showToast(`Added ${labelMap[input.category]} expense for ${formatDateShort(date)}.`);
+    const clientSuffix = clientId ? ` (${this.getPartyName(clientId)})` : '';
+    this.showToast(
+      `Added ${labelMap[input.category]} expense${clientSuffix} for ${formatDateShort(date)}.`,
+    );
     return { ok: true, data: entry };
   }
 
   updateExpenseEntry(input: {
     expenseId: string;
     amountPaise: number;
+    clientId?: string | null;
   }): ActionResult<ExpenseEntry> {
     const existing = this.expenseEntries().find((e) => e.id === input.expenseId);
     if (!existing) {
@@ -2069,11 +2076,14 @@ export class MockLedgerService {
       return { ok: false, error: 'Expense amount must be greater than ₹0.00.' };
     }
 
+    const nextClientId =
+      input.clientId !== undefined ? input.clientId?.trim() || undefined : existing.clientId;
+
     let updated: ExpenseEntry | undefined;
     this.expenseEntries.update((list) =>
       list.map((e) => {
         if (e.id !== existing.id) return e;
-        updated = { ...e, amountPaise };
+        updated = { ...e, amountPaise, clientId: nextClientId };
         return updated;
       }),
     );

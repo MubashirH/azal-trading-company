@@ -2,10 +2,12 @@ import { CommonModule } from '@angular/common';
 import {
   Component,
   DestroyRef,
+  ElementRef,
   OnInit,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -19,12 +21,14 @@ import {
   LucideAngularModule,
   Plus,
   Receipt,
+  Search,
   Trash2,
+  User,
   Users,
   X,
 } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import { ExpenseCategory, ExpenseEntry } from '../../models/ledger.models';
+import { ExpenseCategory, ExpenseEntry, Party } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   formatDateShort,
@@ -111,13 +115,14 @@ import { expenseStyle } from '../../utils/product-style.util';
             [style.maxHeight.px]="expandedMaxHeightPx()"
             class="overflow-x-hidden overflow-y-auto border-t border-slate-100 pt-2.5 pb-3"
           >
-            <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <!-- Date & Client inside a Flex Box -->
+            <div data-expense-date-client-row class="flex items-end gap-2.5">
               <!-- Date Picker (Defaults to Today) -->
-              <div class="min-w-0">
-                <label class="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600">
-                  <span class="inline-flex items-center gap-1">
-                    <lucide-icon [img]="CalendarIcon" class="h-3 w-3 text-indigo-500" />
-                    Expense Date
+              <div class="min-w-0 flex-1">
+                <label class="mb-1 flex items-center justify-between gap-1.5 text-[11px] font-medium text-slate-600">
+                  <span class="inline-flex min-w-0 items-center gap-1 truncate">
+                    <lucide-icon [img]="CalendarIcon" class="h-3 w-3 shrink-0 text-indigo-500" />
+                    <span class="truncate">Expense Date</span>
                   </span>
                   <span class="shrink-0 text-slate-400 tabular-nums">
                     Day: {{ formatCurrency(selectedDateTotalPaise()) }}
@@ -132,6 +137,35 @@ import { expenseStyle } from '../../utils/product-style.util';
                 />
               </div>
 
+              <!-- Searchable Client Dropdown (with No Client option) -->
+              <div class="min-w-0 flex-1">
+                <label class="mb-1 flex items-center justify-between gap-1.5 text-[11px] font-medium text-slate-600">
+                  <span class="inline-flex min-w-0 items-center gap-1 truncate">
+                    <lucide-icon [img]="UserIcon" class="h-3 w-3 shrink-0 text-indigo-500" />
+                    <span class="truncate">Client (Optional)</span>
+                  </span>
+                </label>
+                <button
+                  #clientTrigger
+                  type="button"
+                  aria-label="Select expense client"
+                  [attr.aria-expanded]="clientDropdownOpen()"
+                  (click)="toggleClientDropdown()"
+                  class="flex h-[38px] w-full min-w-0 items-center justify-between gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-left text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none sm:h-[38px]"
+                >
+                  <span
+                    class="truncate"
+                    [ngClass]="selectedClient() ? 'font-medium text-slate-900' : 'text-slate-500'"
+                  >
+                    {{ selectedClient()?.name ?? 'No Client' }}
+                  </span>
+                  <lucide-icon [img]="ChevronDownIcon" class="h-4 w-4 shrink-0 text-slate-400" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Expense Categories (Petrol, Labour, Miscellaneous) -->
+            <div class="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <!-- Petrol Input + (+) Button + Edit Today Button -->
               <div class="min-w-0">
                 <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-orange-700">
@@ -261,6 +295,85 @@ import { expenseStyle } from '../../utils/product-style.util';
       </div>
     </section>
 
+    <!-- Floating Searchable Client Dropdown for Expenses (rendered outside dock to avoid backdrop-filter/overflow clipping) -->
+    @if (isExpanded() && clientDropdownOpen()) {
+      <div
+        class="fixed inset-0 z-[55]"
+        aria-hidden="true"
+        (click)="closeClientDropdown()"
+      ></div>
+      <div
+        data-expense-client-dropdown
+        [ngStyle]="clientDropdownPositionStyle()"
+        class="fixed z-[56] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+      >
+        <div class="relative shrink-0 border-b border-slate-100 p-2">
+          <lucide-icon
+            [img]="SearchIcon"
+            class="pointer-events-none absolute top-1/2 left-4 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+          />
+          <input
+            type="text"
+            aria-label="Search expense client"
+            [ngModel]="clientSearch()"
+            (ngModelChange)="clientSearch.set($event)"
+            placeholder="Search client..."
+            class="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-2.5 pl-7 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
+          />
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-y-auto py-1" data-expense-client-options>
+          <!-- No Client Option -->
+          <button
+            type="button"
+            data-expense-client-option="NONE"
+            (click)="selectClient(null)"
+            class="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs transition hover:bg-slate-50"
+            [ngClass]="
+              selectedClientId() === null
+                ? 'bg-indigo-50/60 font-semibold text-indigo-700'
+                : 'text-slate-700'
+            "
+          >
+            <span class="truncate">No Client (General)</span>
+            @if (selectedClientId() === null) {
+              <lucide-icon [img]="CheckIcon" class="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+            }
+          </button>
+
+          @for (client of filteredClients(); track client.id) {
+            <button
+              type="button"
+              [attr.data-expense-client-option]="client.id"
+              (click)="selectClient(client.id)"
+              class="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition hover:bg-slate-50"
+              [ngClass]="
+                selectedClientId() === client.id
+                  ? 'bg-slate-50 font-semibold text-indigo-700'
+                  : 'text-slate-700'
+              "
+            >
+              <div class="min-w-0">
+                <p class="truncate">{{ client.name }}</p>
+                @if (client.location) {
+                  <p class="truncate text-[11px] font-normal text-slate-400">
+                    {{ client.location }}
+                  </p>
+                }
+              </div>
+              @if (selectedClientId() === client.id) {
+                <lucide-icon [img]="CheckIcon" class="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+              }
+            </button>
+          } @empty {
+            <p class="px-3 py-2.5 text-center text-xs text-slate-400">
+              No matching clients.
+            </p>
+          }
+        </div>
+      </div>
+    }
+
     <!-- Edit Today's Expenses Modal -->
     @if (editingCategory(); as category) {
       @let style = getExpenseStyle(category);
@@ -305,20 +418,25 @@ import { expenseStyle } from '../../utils/product-style.util';
                 [attr.data-today-expense-row]="entry.id"
                 class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5"
               >
-                <span class="w-6 shrink-0 text-center text-xs font-semibold text-slate-500 tabular-nums">
-                  #{{ idx + 1 }}
-                </span>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  inputmode="decimal"
-                  [attr.aria-label]="style.label + ' expense entry ' + (idx + 1)"
-                  [ngModel]="getEditDraft(entry)"
-                  (ngModelChange)="setEditDraft(entry.id, $event)"
-                  (keydown.enter)="updateTodayExpense(entry)"
-                  class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
+                <div class="min-w-0 flex-1">
+                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="font-semibold text-slate-500 tabular-nums">#{{ idx + 1 }}</span>
+                    <span class="truncate font-medium text-indigo-700">
+                      {{ entry.clientId ? ledger.getPartyName(entry.clientId) : 'No Client' }}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputmode="decimal"
+                    [attr.aria-label]="style.label + ' expense entry ' + (idx + 1)"
+                    [ngModel]="getEditDraft(entry)"
+                    (ngModelChange)="setEditDraft(entry.id, $event)"
+                    (keydown.enter)="updateTodayExpense(entry)"
+                    class="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  />
+                </div>
                 <button
                   type="button"
                   (click)="updateTodayExpense(entry)"
@@ -371,19 +489,48 @@ export class ExpensesDockComponent implements OnInit {
   readonly ReceiptIcon = Receipt;
   readonly CalendarIcon = Calendar;
   readonly FuelIcon = Fuel;
+  readonly UserIcon = User;
   readonly UsersIcon = Users;
   readonly CoinsIcon = Coins;
   readonly PlusIcon = Plus;
   readonly EditIcon = Edit3;
   readonly CheckIcon = Check;
   readonly TrashIcon = Trash2;
+  readonly SearchIcon = Search;
   readonly ChevronUpIcon = ChevronUp;
   readonly ChevronDownIcon = ChevronDown;
   readonly XIcon = X;
 
+  readonly clientTriggerRef = viewChild<ElementRef<HTMLElement>>('clientTrigger');
+
   readonly todayDate = getTodayIsoDate();
   readonly isExpanded = signal<boolean>(false);
   readonly expenseDate = signal<string>(this.todayDate);
+  readonly selectedClientId = signal<string | null>(null);
+  readonly clientDropdownOpen = signal<boolean>(false);
+  readonly clientSearch = signal<string>('');
+  readonly clientDropdownPositionStyle = signal<Record<string, string>>({
+    left: '12px',
+    right: '12px',
+    bottom: '220px',
+    maxHeight: '220px',
+  });
+
+  readonly selectedClient = computed<Party | null>(() => {
+    const id = this.selectedClientId();
+    return id ? (this.ledger.clients().find((c) => c.id === id) ?? null) : null;
+  });
+
+  readonly filteredClients = computed<Party[]>(() => {
+    const q = this.clientSearch().trim().toLowerCase();
+    const list = this.ledger.clients();
+    if (!q) return list;
+    return list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.location?.toLowerCase().includes(q) ?? false),
+    );
+  });
 
   readonly petrolAmount = signal<string | number>('');
   readonly labourAmount = signal<string | number>('');
@@ -426,6 +573,9 @@ export class ExpensesDockComponent implements OnInit {
       this.bottomOffsetPx.set(m.bottomOffset);
       this.keyboardOpen.set(m.keyboardOpen);
       this.expandedMaxHeightPx.set(m.maxExpandedHeight);
+      if (this.clientDropdownOpen()) {
+        this.updateClientDropdownPosition();
+      }
     };
 
     syncOffset();
@@ -483,6 +633,61 @@ export class ExpensesDockComponent implements OnInit {
 
   toggleExpanded(): void {
     this.isExpanded.update((v) => !v);
+    if (!this.isExpanded()) {
+      this.clientDropdownOpen.set(false);
+    }
+  }
+
+  toggleClientDropdown(): void {
+    const next = !this.clientDropdownOpen();
+    this.clientDropdownOpen.set(next);
+    if (next) {
+      this.clientSearch.set('');
+      this.updateClientDropdownPosition();
+    }
+  }
+
+  closeClientDropdown(): void {
+    this.clientDropdownOpen.set(false);
+  }
+
+  selectClient(clientId: string | null): void {
+    this.selectedClientId.set(clientId);
+    this.clientDropdownOpen.set(false);
+    this.clientSearch.set('');
+  }
+
+  private updateClientDropdownPosition(): void {
+    if (typeof window === 'undefined') return;
+    const trigger = this.clientTriggerRef()?.nativeElement;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    if (rect.height <= 0) {
+      this.clientDropdownPositionStyle.set({
+        left: '12px',
+        right: '12px',
+        bottom: '220px',
+        maxHeight: '220px',
+      });
+      return;
+    }
+
+    const vv = window.visualViewport;
+    const viewportWidth = vv ? vv.width : window.innerWidth;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const width = Math.min(viewportWidth - 24, Math.max(rect.width, 230));
+    const left = Math.max(12, Math.min(rect.right - width, viewportWidth - width - 12));
+    const bottom = Math.max(8, window.innerHeight - rect.top + 6);
+    const availableAbove = Math.floor(rect.top - vvTop - 16);
+    const maxHeight = Math.max(120, Math.min(240, availableAbove));
+
+    this.clientDropdownPositionStyle.set({
+      left: `${Math.round(left)}px`,
+      width: `${Math.round(width)}px`,
+      bottom: `${Math.round(bottom)}px`,
+      maxHeight: `${Math.round(maxHeight)}px`,
+    });
   }
 
   openEditTodayModal(category: ExpenseCategory): void {
@@ -550,6 +755,7 @@ export class ExpensesDockComponent implements OnInit {
       date: this.expenseDate(),
       category,
       amountPaise,
+      clientId: this.selectedClientId(),
     });
 
     if (!res.ok) {

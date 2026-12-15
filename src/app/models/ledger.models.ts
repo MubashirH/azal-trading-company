@@ -217,6 +217,7 @@ export interface ExpenseEntry {
   monthKey: string; // YYYY-MM
   category: ExpenseCategory;
   amountPaise: number; // integer paise
+  clientId?: string; // optional client attribution (undefined = No Client / General)
   createdAt: string;
 }
 
@@ -273,4 +274,25 @@ export interface ExpenseCategoryAnalytics {
   entryCount: number;
   amountPaise: number;
   sharePct: number;
+}
+
+export interface ClientExpenseAnalytics {
+  clientId: string; // party id or '__GENERAL__' when no client is selected
+  clientName: string;
+  isGeneral: boolean;
+  entryCount: number;
+  petrolPaise: number;
+  labourPaise: number;
+  miscPaise: number;
+  totalPaise: number;
+  sharePct: number;
+}
+
+export interface MonthlyExpenseAnalytics {
+  monthKey: string;
+  entryCount: number;
+  petrolPaise: number;
+  labourPaise: number;
+  miscPaise: number;
+  totalPaise: number;
 }

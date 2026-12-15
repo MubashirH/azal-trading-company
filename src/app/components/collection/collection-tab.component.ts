@@ -487,24 +487,6 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
 
           @if (activeClientTotals().duePaise > 0) {
             <form [formGroup]="collectionForm" (ngSubmit)="submitCollection()" class="mt-4 space-y-3">
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Apply Payment To</label>
-                <select
-                  formControlName="orderId"
-                  (change)="syncAmountToTargetOrder()"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="">
-                    Auto-allocate oldest due first (All open — {{ formatCurrency(activeClientTotals().duePaise) }})
-                  </option>
-                  @for (ord of activeClientOpenOrders(); track ord.id) {
-                    <option [value]="ord.id">
-                      {{ formatDate(ord.date) }} • {{ ord.productType }} ({{ ord.bags }}b) — Due
-                      {{ formatCurrency(ord.balanceDuePaise) }}
-                    </option>
-                  }
-                </select>
-              </div>
 
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div class="min-w-0">

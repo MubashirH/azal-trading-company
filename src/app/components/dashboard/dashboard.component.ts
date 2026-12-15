@@ -386,7 +386,7 @@ export interface PendingCollectionItem {
                           {{ item.clientName }}
                         </p>
                         <p class="text-[11px] leading-4 text-slate-500 tabular-nums">
-                          {{ formatDate(item.oldestOrderDate) }}
+                          Order date: {{ formatDate(item.oldestOrderDate) }}
                         </p>
                       </div>
                       <span class="shrink-0 text-xs font-bold text-rose-700 tabular-nums">

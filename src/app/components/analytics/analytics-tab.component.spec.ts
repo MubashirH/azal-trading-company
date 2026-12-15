@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PRODUCT_TYPES, ProductType } from '../../models/ledger.models';
+import { ExpenseCategory, PRODUCT_TYPES, PartyType, ProductType } from '../../models/ledger.models';
 import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { AppShellComponent } from '../shell/app-shell.component';
 import { AnalyticsTabComponent } from './analytics-tab.component';
@@ -138,5 +138,100 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
       .find((r) => r.productType === ProductType.SANNA_MEDIUM)!;
     expect(decSanna.sellThroughPct).toBe(47);
     expect(decSanna.stockOnHandBags).toBe(16);
+  });
+
+  it('computes and displays Expenses Analytics across All, By Month, and By Client (including No Client)', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AnalyticsTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const cliA = ledger.saveParty({ name: 'Alpha Stores', type: PartyType.CLIENT }).data!;
+    const cliB = ledger.saveParty({ name: 'Beta Mart', type: PartyType.CLIENT }).data!;
+
+    // Oct: Alpha ₹500 Petrol; Nov: Alpha ₹300 Labour + General ₹200 Misc; Dec: Beta ₹1,000 Petrol
+    ledger.addExpenseEntry({
+      date: '2026-10-15',
+      category: ExpenseCategory.PETROL,
+      amountPaise: 50_000,
+      clientId: cliA.id,
+    });
+    ledger.addExpenseEntry({
+      date: '2026-11-10',
+      category: ExpenseCategory.LABOUR,
+      amountPaise: 30_000,
+      clientId: cliA.id,
+    });
+    ledger.addExpenseEntry({
+      date: '2026-11-18',
+      category: ExpenseCategory.MISCELLANEOUS,
+      amountPaise: 20_000,
+    });
+    ledger.addExpenseEntry({
+      date: '2026-12-05',
+      category: ExpenseCategory.PETROL,
+      amountPaise: 100_000,
+      clientId: cliB.id,
+    });
+
+    const fixture = TestBed.createComponent(AnalyticsTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // ALL scope: ₹2,000 total (Clients ₹1,800 = 90%, General ₹200 = 10%)
+    expect(comp.expenseAnalyticsTotalPaise()).toBe(200_000);
+    expect(comp.expenseAttributionSplit()).toEqual({
+      clientPaise: 180_000,
+      generalPaise: 20_000,
+      clientPct: 90,
+      generalPct: 10,
+    });
+
+    // Switch to By Month view -> shows 3 months (Dec, Nov, Oct)
+    const byMonthBtn = el.querySelector('button[data-expense-view="MONTH"]') as HTMLButtonElement;
+    byMonthBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-expense-monthly-table]')).not.toBeNull();
+    expect(comp.monthlyExpenseBreakdown().map((m) => [m.monthKey, m.totalPaise])).toEqual([
+      ['2026-12', 100_000],
+      ['2026-11', 50_000],
+      ['2026-10', 50_000],
+    ]);
+
+    // Switch to By Client view -> Beta ₹1,000, Alpha ₹800, No Client (General) ₹200
+    const byClientBtn = el.querySelector('button[data-expense-view="CLIENT"]') as HTMLButtonElement;
+    byClientBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-expense-client-table]')).not.toBeNull();
+    expect(comp.clientExpenseBreakdown().map((c) => [c.clientName, c.totalPaise])).toEqual([
+      ['Beta Mart', 100_000],
+      ['Alpha Stores', 80_000],
+      ['No Client (General)', 20_000],
+    ]);
+
+    // Filter by specific Month (2026-11) -> ₹500 total (Alpha ₹300, General ₹200)
+    comp.expenseMonthFilter.set('2026-11');
+    fixture.detectChanges();
+    expect(comp.expenseAnalyticsTotalPaise()).toBe(50_000);
+    expect(comp.clientExpenseBreakdown().map((c) => [c.clientName, c.totalPaise])).toEqual([
+      ['Alpha Stores', 30_000],
+      ['No Client (General)', 20_000],
+    ]);
+
+    // Filter by specific Client (Alpha Stores) across All Months -> ₹800 total (Oct ₹500 + Nov ₹300)
+    comp.expenseMonthFilter.set('ALL');
+    comp.expenseClientFilter.set(cliA.id);
+    fixture.detectChanges();
+    expect(comp.expenseAnalyticsTotalPaise()).toBe(80_000);
+    expect(comp.monthlyExpenseBreakdown().map((m) => [m.monthKey, m.totalPaise])).toEqual([
+      ['2026-11', 30_000],
+      ['2026-10', 50_000],
+    ]);
+
+    // Filter by No Client (General) -> ₹200 total
+    comp.expenseClientFilter.set(comp.GENERAL_EXPENSE_CLIENT_KEY);
+    fixture.detectChanges();
+    expect(comp.expenseAnalyticsTotalPaise()).toBe(20_000);
   });
 });

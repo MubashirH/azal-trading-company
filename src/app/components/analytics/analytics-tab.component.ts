@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import {
   Boxes,
+  Calendar,
   ChartColumn,
   ChartLine,
   ChartPie,
@@ -16,7 +18,14 @@ import {
   Users,
   Wallet,
 } from 'lucide-angular';
-import { ProductType } from '../../models/ledger.models';
+import {
+  ClientExpenseAnalytics,
+  ExpenseCategory,
+  ExpenseCategoryAnalytics,
+  ExpenseEntry,
+  MonthlyExpenseAnalytics,
+  ProductType,
+} from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   formatInr,
@@ -28,6 +37,8 @@ import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.com
 import { CreateOrderModalComponent } from '../orders/create-order-modal.component';
 
 type ProductMetric = 'REVENUE' | 'BAGS' | 'PROFIT';
+type ExpenseAnalyticsView = 'ALL' | 'MONTH' | 'CLIENT';
+const GENERAL_EXPENSE_CLIENT_KEY = '__GENERAL__';
 
 interface DonutSegment {
   key: string;
@@ -44,6 +55,7 @@ interface DonutSegment {
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     LucideAngularModule,
     CreateOrderModalComponent,
     AddInventoryModalComponent,
@@ -582,7 +594,342 @@ interface DonutSegment {
         </div>
       </section>
 
-      <!-- Section 3 & 4: Stock Utilization + Operating Expenses -->
+      <!-- Section 3: Expenses Analytics (All, By Month & By Client) -->
+      <section
+        data-expense-analytics-section
+        class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6"
+      >
+        <div
+          class="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between"
+        >
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
+              <lucide-icon [img]="ReceiptIcon" class="h-4 w-4" />
+            </div>
+            <div>
+              <h2 class="text-sm font-semibold text-slate-900 sm:text-base">
+                Expenses Analytics
+              </h2>
+              <p class="text-xs text-slate-500">
+                Petrol, Labour &amp; Miscellaneous breakdown across All, Month, and Client
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- View Switch: All / By Month / By Client -->
+            <div
+              role="group"
+              aria-label="Expense analytics view"
+              class="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium"
+            >
+              <button
+                type="button"
+                data-expense-view="ALL"
+                (click)="expenseViewMode.set('ALL')"
+                class="rounded-md px-2.5 py-1 transition"
+                [ngClass]="
+                  expenseViewMode() === 'ALL'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                "
+              >
+                All
+              </button>
+              <button
+                type="button"
+                data-expense-view="MONTH"
+                (click)="expenseViewMode.set('MONTH')"
+                class="rounded-md px-2.5 py-1 transition"
+                [ngClass]="
+                  expenseViewMode() === 'MONTH'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                "
+              >
+                By Month
+              </button>
+              <button
+                type="button"
+                data-expense-view="CLIENT"
+                (click)="expenseViewMode.set('CLIENT')"
+                class="rounded-md px-2.5 py-1 transition"
+                [ngClass]="
+                  expenseViewMode() === 'CLIENT'
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                "
+              >
+                By Client
+              </button>
+            </div>
+
+            <!-- Month Scope Filter -->
+            <select
+              aria-label="Filter expense analytics by month"
+              [ngModel]="expenseMonthFilter()"
+              (ngModelChange)="expenseMonthFilter.set($event)"
+              class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">All Months</option>
+              @for (m of availableExpenseMonths(); track m) {
+                <option [value]="m">{{ formatMonth(m) }}</option>
+              }
+            </select>
+
+            <!-- Client Scope Filter -->
+            <select
+              aria-label="Filter expense analytics by client"
+              [ngModel]="expenseClientFilter()"
+              (ngModelChange)="expenseClientFilter.set($event)"
+              class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">All Clients</option>
+              <option [value]="GENERAL_EXPENSE_CLIENT_KEY">No Client (General)</option>
+              @for (c of ledger.clients(); track c.id) {
+                <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+          </div>
+        </div>
+
+        <!-- Scoped Expense KPI Summary Strip -->
+        <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div class="rounded-xl border border-orange-200/80 bg-orange-50/50 p-3">
+            <p class="text-[11px] font-medium text-orange-800 uppercase">Total Expenses</p>
+            <p
+              data-expense-analytics-total
+              class="mt-1 text-base font-bold text-slate-900 tabular-nums sm:text-lg"
+            >
+              {{ formatCurrency(expenseAnalyticsTotalPaise()) }}
+            </p>
+            <p class="mt-0.5 text-[11px] text-slate-600 tabular-nums">
+              {{ filteredExpenseAnalyticsEntries().length }} entry(ies)
+            </p>
+          </div>
+
+          @for (cat of expenseCategoryBreakdown(); track cat.category) {
+            <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+              <div class="flex items-center justify-between gap-1.5">
+                <p class="truncate text-[11px] font-medium text-slate-600 uppercase">
+                  {{ cat.label }}
+                </p>
+                <span
+                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                  [ngClass]="getExpenseStyle(cat.category).iconBox"
+                >
+                  <lucide-icon [img]="getExpenseStyle(cat.category).icon" class="h-3.5 w-3.5" />
+                </span>
+              </div>
+              <p class="mt-1 text-base font-bold text-slate-900 tabular-nums sm:text-lg">
+                {{ formatCurrency(cat.amountPaise) }}
+              </p>
+              <p class="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                {{ cat.sharePct }}% • {{ cat.entryCount }} entry(ies)
+              </p>
+            </div>
+          }
+        </div>
+
+        <!-- View 1: All (Category Mix + Client vs General Split) -->
+        @if (expenseViewMode() === 'ALL') {
+          <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+            @for (exp of expenseCategoryBreakdown(); track exp.category) {
+              <div class="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
+                <div class="flex items-center justify-between text-xs sm:text-sm">
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="flex h-7 w-7 items-center justify-center rounded-lg"
+                      [ngClass]="getExpenseStyle(exp.category).iconBox"
+                    >
+                      <lucide-icon [img]="getExpenseStyle(exp.category).icon" class="h-3.5 w-3.5" />
+                    </span>
+                    <div>
+                      <p class="font-semibold text-slate-900">{{ exp.label }}</p>
+                      <p class="text-[11px] text-slate-500">{{ exp.entryCount }} entry(ies)</p>
+                    </div>
+                  </div>
+                  <div class="text-right tabular-nums">
+                    <p class="font-bold text-slate-900">{{ formatCurrency(exp.amountPaise) }}</p>
+                    <p class="text-[11px] text-slate-500">{{ exp.sharePct }}%</p>
+                  </div>
+                </div>
+                <div class="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+                  <div
+                    class="h-full rounded-full transition-all"
+                    [ngClass]="getExpenseStyle(exp.category).bar"
+                    [style.width.%]="exp.sharePct"
+                  ></div>
+                </div>
+              </div>
+            }
+          </div>
+
+          <!-- Client-Attributed vs General (No Client) Split -->
+          <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="font-semibold text-slate-800">
+                Client-Attributed vs General (No Client)
+              </span>
+              <span class="text-slate-600 tabular-nums">
+                Clients:
+                <strong class="text-indigo-700">
+                  {{ formatCurrency(expenseAttributionSplit().clientPaise) }}
+                  ({{ expenseAttributionSplit().clientPct }}%)
+                </strong>
+                • General:
+                <strong class="text-slate-800">
+                  {{ formatCurrency(expenseAttributionSplit().generalPaise) }}
+                  ({{ expenseAttributionSplit().generalPct }}%)
+                </strong>
+              </span>
+            </div>
+            <div class="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+              <div
+                class="h-full bg-indigo-500 transition-all"
+                [style.width.%]="expenseAttributionSplit().clientPct"
+              ></div>
+              <div
+                class="h-full bg-slate-400 transition-all"
+                [style.width.%]="expenseAttributionSplit().generalPct"
+              ></div>
+            </div>
+          </div>
+        }
+
+        <!-- View 2: By Month Breakdown Table -->
+        @if (expenseViewMode() === 'MONTH') {
+          <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+            <table
+              data-expense-monthly-table
+              class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm"
+            >
+              <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 whitespace-nowrap">Month</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Entries</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Petrol</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Labour</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Misc</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Total</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 bg-white">
+                @for (row of monthlyExpenseBreakdown(); track row.monthKey) {
+                  <tr
+                    (click)="
+                      expenseMonthFilter.set(
+                        expenseMonthFilter() === row.monthKey ? 'ALL' : row.monthKey
+                      )
+                    "
+                    class="cursor-pointer transition hover:bg-slate-100/70"
+                    [ngClass]="
+                      expenseMonthFilter() === row.monthKey
+                        ? 'bg-indigo-50/70'
+                        : 'odd:bg-white even:bg-slate-50/75'
+                    "
+                  >
+                    <td class="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">
+                      {{ formatMonth(row.monthKey) }}
+                      <span class="ml-1 text-xs text-slate-400">({{ row.monthKey }})</span>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-slate-600 tabular-nums">
+                      {{ row.entryCount }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-orange-700 tabular-nums">
+                      {{ formatCurrency(row.petrolPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-sky-700 tabular-nums">
+                      {{ formatCurrency(row.labourPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-violet-700 tabular-nums">
+                      {{ formatCurrency(row.miscPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-bold text-slate-900 tabular-nums">
+                      {{ formatCurrency(row.totalPaise) }}
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="px-4 py-6 text-center text-xs text-slate-400">
+                      No expenses recorded for the selected client filter.
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        <!-- View 3: By Client Breakdown Table -->
+        @if (expenseViewMode() === 'CLIENT') {
+          <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200">
+            <table
+              data-expense-client-table
+              class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm"
+            >
+              <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
+                <tr>
+                  <th class="px-4 py-2.5 whitespace-nowrap">Client</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Entries</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Petrol</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Labour</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Misc</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Total</th>
+                  <th class="px-4 py-2.5 text-right whitespace-nowrap">Share</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 bg-white">
+                @for (row of clientExpenseBreakdown(); track row.clientId) {
+                  <tr
+                    (click)="
+                      expenseClientFilter.set(
+                        expenseClientFilter() === row.clientId ? 'ALL' : row.clientId
+                      )
+                    "
+                    class="cursor-pointer transition hover:bg-slate-100/70"
+                    [ngClass]="
+                      expenseClientFilter() === row.clientId
+                        ? 'bg-indigo-50/70'
+                        : 'odd:bg-white even:bg-slate-50/75'
+                    "
+                  >
+                    <td class="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">
+                      {{ row.clientName }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-slate-600 tabular-nums">
+                      {{ row.entryCount }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-orange-700 tabular-nums">
+                      {{ formatCurrency(row.petrolPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-sky-700 tabular-nums">
+                      {{ formatCurrency(row.labourPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-violet-700 tabular-nums">
+                      {{ formatCurrency(row.miscPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right font-bold text-slate-900 tabular-nums">
+                      {{ formatCurrency(row.totalPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-2.5 text-right text-slate-600 tabular-nums">
+                      {{ row.sharePct }}%
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="7" class="px-4 py-6 text-center text-xs text-slate-400">
+                      No expenses recorded for the selected month.
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+
+      <!-- Section 4 & 5: Stock Utilization + Client Sales Leaderboard -->
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <!-- Stock Utilization & Sell-Through -->
         <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
@@ -639,60 +986,6 @@ interface DonutSegment {
           </div>
         </section>
 
-        <!-- Operating Expenses Breakdown -->
-        <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
-            <div class="flex items-center gap-2.5">
-              <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-50 text-orange-600">
-                <lucide-icon [img]="ReceiptIcon" class="h-4 w-4" />
-              </div>
-              <div>
-                <h2 class="text-sm font-semibold text-slate-900">Operating Expenses Mix</h2>
-                <p class="text-xs text-slate-500">Petrol, Labour &amp; Miscellaneous breakdown</p>
-              </div>
-            </div>
-            <span class="text-sm font-bold text-slate-900 tabular-nums">
-              {{ formatCurrency(ledger.periodExpensesPaise()) }}
-            </span>
-          </div>
-
-          <div class="mt-4 space-y-3.5">
-            @for (exp of ledger.expenseCategoryAnalytics(); track exp.category) {
-              <div class="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
-                <div class="flex items-center justify-between text-xs sm:text-sm">
-                  <div class="flex items-center gap-2">
-                    <span
-                      class="flex h-7 w-7 items-center justify-center rounded-lg"
-                      [ngClass]="getExpenseStyle(exp.category).iconBox"
-                    >
-                      <lucide-icon [img]="getExpenseStyle(exp.category).icon" class="h-3.5 w-3.5" />
-                    </span>
-                    <div>
-                      <p class="font-semibold text-slate-900">{{ exp.label }}</p>
-                      <p class="text-[11px] text-slate-500">{{ exp.entryCount }} entry(ies)</p>
-                    </div>
-                  </div>
-
-                  <div class="text-right tabular-nums">
-                    <p class="font-bold text-slate-900">{{ formatCurrency(exp.amountPaise) }}</p>
-                    <p class="text-[11px] text-slate-500">{{ exp.sharePct }}%</p>
-                  </div>
-                </div>
-                <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
-                  <div
-                    class="h-full rounded-full"
-                    [ngClass]="getExpenseStyle(exp.category).bar"
-                    [style.width.%]="exp.sharePct"
-                  ></div>
-                </div>
-              </div>
-            }
-          </div>
-        </section>
-      </div>
-
-      <!-- Section 5 & 6: Client Sales Leaderboard + Wastage & Source Recovery -->
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <!-- Client Sales & Receivables Leaderboard -->
         <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
@@ -764,9 +1057,10 @@ interface DonutSegment {
             }
           </div>
         </section>
+      </div>
 
-        <!-- Wastage by Product & Source Payable Settlement -->
-        <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
+      <!-- Section 6: Wastage by Product & Source Payable Settlement -->
+      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
             <div class="flex items-center gap-2.5">
               <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
@@ -849,7 +1143,6 @@ interface DonutSegment {
             </div>
           </div>
         </section>
-      </div>
     </div>
 
     <app-create-order-modal />
@@ -859,6 +1152,7 @@ interface DonutSegment {
 export class AnalyticsTabComponent {
   readonly ledger = inject(MockLedgerService);
 
+  readonly CalendarIcon = Calendar;
   readonly ChartColumnIcon = ChartColumn;
   readonly ChartLineIcon = ChartLine;
   readonly ChartPieIcon = ChartPie;
@@ -873,10 +1167,151 @@ export class AnalyticsTabComponent {
   readonly PackagePlusIcon = PackagePlus;
   readonly ShoppingCartIcon = ShoppingCart;
 
+  readonly GENERAL_EXPENSE_CLIENT_KEY = GENERAL_EXPENSE_CLIENT_KEY;
+
   readonly productMetric = signal<ProductMetric>('REVENUE');
+  readonly expenseViewMode = signal<ExpenseAnalyticsView>('ALL');
+  readonly expenseMonthFilter = signal<string>('ALL');
+  readonly expenseClientFilter = signal<string>('ALL');
 
   readonly getProductStyle = productStyle;
   readonly getExpenseStyle = expenseStyle;
+
+  constructor() {
+    effect(() => {
+      this.expenseMonthFilter.set(this.ledger.selectedMonth());
+    });
+  }
+
+  readonly availableExpenseMonths = computed<string[]>(() => {
+    const months = new Set<string>(this.ledger.availableMonths());
+    for (const e of this.ledger.expenseEntries()) {
+      months.add(e.monthKey);
+    }
+    return Array.from(months).sort((a, b) => b.localeCompare(a));
+  });
+
+  readonly filteredExpenseAnalyticsEntries = computed<ExpenseEntry[]>(() => {
+    const month = this.expenseMonthFilter();
+    const client = this.expenseClientFilter();
+
+    return this.ledger.expenseEntries().filter((e) => {
+      if (month !== 'ALL' && e.monthKey !== month) return false;
+      if (client === GENERAL_EXPENSE_CLIENT_KEY) return !e.clientId;
+      if (client !== 'ALL' && e.clientId !== client) return false;
+      return true;
+    });
+  });
+
+  readonly expenseAnalyticsTotalPaise = computed(() =>
+    this.filteredExpenseAnalyticsEntries().reduce((sum, e) => sum + e.amountPaise, 0),
+  );
+
+  readonly expenseCategoryBreakdown = computed<ExpenseCategoryAnalytics[]>(() => {
+    const entries = this.filteredExpenseAnalyticsEntries();
+    const total = entries.reduce((sum, e) => sum + e.amountPaise, 0);
+    const categories: { category: ExpenseCategory; label: string }[] = [
+      { category: ExpenseCategory.PETROL, label: 'Petrol' },
+      { category: ExpenseCategory.LABOUR, label: 'Labour' },
+      { category: ExpenseCategory.MISCELLANEOUS, label: 'Miscellaneous' },
+    ];
+
+    return categories.map(({ category, label }) => {
+      const matched = entries.filter((e) => e.category === category);
+      const amountPaise = matched.reduce((sum, e) => sum + e.amountPaise, 0);
+      return {
+        category,
+        label,
+        entryCount: matched.length,
+        amountPaise,
+        sharePct: total > 0 ? Math.round((amountPaise / total) * 1000) / 10 : 0,
+      };
+    });
+  });
+
+  readonly expenseAttributionSplit = computed(() => {
+    const entries = this.filteredExpenseAnalyticsEntries();
+    let clientPaise = 0;
+    let generalPaise = 0;
+    for (const e of entries) {
+      if (e.clientId) {
+        clientPaise += e.amountPaise;
+      } else {
+        generalPaise += e.amountPaise;
+      }
+    }
+    const total = clientPaise + generalPaise;
+    const clientPct = total > 0 ? Math.round((clientPaise / total) * 1000) / 10 : 0;
+    const generalPct = total > 0 ? Math.round((generalPaise / total) * 1000) / 10 : 0;
+    return { clientPaise, generalPaise, clientPct, generalPct };
+  });
+
+  readonly monthlyExpenseBreakdown = computed<MonthlyExpenseAnalytics[]>(() => {
+    const client = this.expenseClientFilter();
+    const entries = this.ledger.expenseEntries().filter((e) => {
+      if (client === GENERAL_EXPENSE_CLIENT_KEY) return !e.clientId;
+      if (client !== 'ALL' && e.clientId !== client) return false;
+      return true;
+    });
+
+    const byMonth = new Map<string, MonthlyExpenseAnalytics>();
+    for (const e of entries) {
+      const row = byMonth.get(e.monthKey) ?? {
+        monthKey: e.monthKey,
+        entryCount: 0,
+        petrolPaise: 0,
+        labourPaise: 0,
+        miscPaise: 0,
+        totalPaise: 0,
+      };
+      row.entryCount += 1;
+      if (e.category === ExpenseCategory.PETROL) row.petrolPaise += e.amountPaise;
+      else if (e.category === ExpenseCategory.LABOUR) row.labourPaise += e.amountPaise;
+      else row.miscPaise += e.amountPaise;
+      row.totalPaise += e.amountPaise;
+      byMonth.set(e.monthKey, row);
+    }
+
+    return Array.from(byMonth.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+  });
+
+  readonly clientExpenseBreakdown = computed<ClientExpenseAnalytics[]>(() => {
+    const month = this.expenseMonthFilter();
+    const entries = this.ledger
+      .expenseEntries()
+      .filter((e) => month === 'ALL' || e.monthKey === month);
+    const grandTotal = entries.reduce((sum, e) => sum + e.amountPaise, 0);
+
+    const byClient = new Map<string, ClientExpenseAnalytics>();
+    for (const e of entries) {
+      const key = e.clientId || GENERAL_EXPENSE_CLIENT_KEY;
+      const isGeneral = !e.clientId;
+      const row = byClient.get(key) ?? {
+        clientId: key,
+        clientName: isGeneral ? 'No Client (General)' : this.ledger.getPartyName(key),
+        isGeneral,
+        entryCount: 0,
+        petrolPaise: 0,
+        labourPaise: 0,
+        miscPaise: 0,
+        totalPaise: 0,
+        sharePct: 0,
+      };
+      row.entryCount += 1;
+      if (e.category === ExpenseCategory.PETROL) row.petrolPaise += e.amountPaise;
+      else if (e.category === ExpenseCategory.LABOUR) row.labourPaise += e.amountPaise;
+      else row.miscPaise += e.amountPaise;
+      row.totalPaise += e.amountPaise;
+      byClient.set(key, row);
+    }
+
+    return Array.from(byClient.values())
+      .map((row) => ({
+        ...row,
+        sharePct: grandTotal > 0 ? Math.round((row.totalPaise / grandTotal) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => b.totalPaise - a.totalPaise);
+  });
 
   /** Sum of product-level profits (excludes operating expenses). */
   readonly productProfitTotalPaise = computed(() =>
