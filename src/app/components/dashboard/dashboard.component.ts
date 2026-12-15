@@ -278,6 +278,7 @@ export interface OverdueCollectionAlert {
             <!-- 1. Today's Orders (navigates to Orders with today's date filter applied) -->
             <button
               type="button"
+              data-action-card="orders"
               (click)="openTodaysOrders()"
               class="flex items-start gap-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3.5 text-left transition hover:bg-indigo-50"
             >
@@ -299,6 +300,7 @@ export interface OverdueCollectionAlert {
             <!-- 2. Today's Payments Received (navigates to Orders) -->
             <button
               type="button"
+              data-action-card="payments"
               (click)="openTodaysPayments()"
               class="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3.5 text-left transition hover:bg-emerald-50"
             >
@@ -316,133 +318,96 @@ export interface OverdueCollectionAlert {
               </div>
             </button>
 
-            <!-- 3. Collection (navigates to Collection) -->
-            <button
-              type="button"
+            <!-- 3. Collection (minimal client name + collection amount + order date, vertical scroll when >2) -->
+            <div
+              role="button"
+              tabindex="0"
+              data-action-card="collection"
               (click)="openCollections()"
-              class="flex items-start gap-3 rounded-lg border p-3.5 text-left transition"
+              (keydown.enter)="openCollections()"
+              class="flex min-w-0 cursor-pointer flex-col rounded-lg border p-3.5 text-left transition"
               [ngClass]="
                 overduePendingCollections().length > 0
-                  ? 'border-rose-200 bg-rose-50/60 hover:bg-rose-100'
+                  ? 'border-rose-200 bg-rose-50/60 hover:bg-rose-50'
                   : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'
               "
             >
-              <span
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
-                [ngClass]="
-                  overduePendingCollections().length > 0
-                    ? 'bg-rose-100 text-rose-700'
-                    : 'bg-amber-100 text-amber-700'
-                "
-              >
-                <lucide-icon
-                  [img]="overduePendingCollections().length > 0 ? BellIcon : ClockIcon"
-                  class="h-4 w-4"
-                />
-              </span>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center justify-between gap-1.5">
-                  <p class="text-xs font-semibold text-slate-900">Collection</p>
-                  @if (overduePendingCollections().length > 0) {
-                    <span
-                      class="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 tabular-nums"
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span
+                    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                    [ngClass]="
+                      overduePendingCollections().length > 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                    "
+                  >
+                    <lucide-icon
+                      [img]="overduePendingCollections().length > 0 ? BellIcon : ClockIcon"
+                      class="h-3.5 w-3.5"
+                    />
+                  </span>
+                  <p class="truncate text-xs font-semibold text-slate-900">
+                    {{ overduePendingCollections().length > 0 ? 'Collection Pending' : 'Collection' }}
+                  </p>
+                </div>
+                @if (overduePendingCollections().length > 0) {
+                  <span
+                    class="shrink-0 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 tabular-nums"
+                  >
+                    {{ overduePendingCollections().length }}
+                  </span>
+                }
+              </div>
+
+              @if (overduePendingCollections().length > 0) {
+                <div
+                  data-overdue-collection-alerts
+                  role="list"
+                  class="mt-2.5 space-y-1.5"
+                  [ngClass]="
+                    overduePendingCollections().length > 2 ? 'max-h-[96px] overflow-y-auto pr-1' : ''
+                  "
+                >
+                  @for (alert of overduePendingCollections(); track alert.clientId) {
+                    <button
+                      type="button"
+                      role="listitem"
+                      (click)="$event.stopPropagation(); openClientCollection(alert.clientId)"
+                      [attr.data-overdue-client]="alert.clientId"
+                      class="flex w-full items-center justify-between gap-2 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-left transition hover:bg-slate-50"
                     >
-                      {{ overduePendingCollections().length }} overdue
-                    </span>
+                      <div class="min-w-0">
+                        <p class="truncate text-xs font-semibold text-slate-900">
+                          {{ alert.clientName }}
+                        </p>
+                        <p class="text-[11px] text-slate-500 tabular-nums">
+                          {{ formatDate(alert.oldestOrderDate) }}
+                        </p>
+                      </div>
+                      <span class="shrink-0 text-xs font-bold text-rose-700 tabular-nums">
+                        {{ formatCurrency(alert.overdueBalancePaise) }}
+                      </span>
+                    </button>
                   }
                 </div>
+              } @else {
                 <p
-                  class="mt-1 text-base font-bold tabular-nums"
-                  [ngClass]="
-                    overduePendingCollections().length > 0
-                      ? 'text-rose-700'
-                      : totalOrderReceivablesPaise() > 0
-                        ? 'text-amber-800'
-                        : 'text-emerald-700'
-                  "
+                  class="mt-2 text-base font-bold tabular-nums"
+                  [ngClass]="totalOrderReceivablesPaise() > 0 ? 'text-amber-800' : 'text-emerald-700'"
                 >
                   {{ formatCurrency(totalOrderReceivablesPaise(), false) }}
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  @if (overduePendingCollections().length > 0) {
-                    {{ overduePendingCollections().length }} client(s) &gt;14d pending
-                  } @else if (pendingCollectionClientsCount() > 0) {
+                  @if (pendingCollectionClientsCount() > 0) {
                     {{ pendingCollectionClientsCount() }} client(s) pending
                   } @else {
                     All collections settled
                   }
                 </p>
-              </div>
-            </button>
-          </div>
-
-          <!-- Overdue Collection Pending Notification (>14 days / 15+ days since partial order) -->
-          @if (overduePendingCollections().length > 0) {
-            <div
-              data-overdue-collection-alerts
-              class="mt-4 rounded-xl border border-rose-200 bg-rose-50/60 p-3.5"
-              role="alert"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5">
-                <div class="flex items-center gap-2">
-                  <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
-                    <lucide-icon [img]="AlertTriangleIcon" class="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p class="text-xs font-semibold text-rose-800">
-                      Collection Pending (&gt;14 Days Overdue)
-                    </p>
-                    <p class="text-[11px] text-slate-600">
-                      Clients with partial payments unpaid after 14 days from order date
-                    </p>
-                  </div>
-                </div>
-                <span class="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700 tabular-nums">
-                  {{ formatCurrency(overdueTotalBalancePaise()) }}
-                </span>
-              </div>
-
-              <div class="space-y-2">
-                @for (alert of overduePendingCollections(); track alert.clientId) {
-                  <button
-                    type="button"
-                    (click)="openClientCollection(alert.clientId)"
-                    [attr.data-overdue-client]="alert.clientId"
-                    class="flex w-full items-center justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-left transition hover:bg-slate-50"
-                  >
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <p class="truncate text-xs font-semibold text-slate-900 sm:text-sm">
-                          {{ alert.clientName }}
-                        </p>
-                        <span
-                          class="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-600/20"
-                        >
-                          Collection Pending
-                        </span>
-                      </div>
-                      <p class="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-                        Order {{ formatDate(alert.oldestOrderDate) }} • {{ alert.daysOverdue }} days ago
-                        @if (alert.overdueOrderCount > 1) {
-                          • {{ alert.overdueOrderCount }} orders
-                        }
-                      </p>
-                    </div>
-
-                    <div class="flex shrink-0 items-center gap-2">
-                      <div class="text-right tabular-nums">
-                        <p class="text-xs font-bold text-rose-700 sm:text-sm">
-                          {{ formatCurrency(alert.overdueBalancePaise) }}
-                        </p>
-                        <p class="text-[10px] text-slate-500">Balance due</p>
-                      </div>
-                      <lucide-icon [img]="ArrowRightIcon" class="h-4 w-4 text-rose-500" />
-                    </div>
-                  </button>
-                }
-              </div>
+              }
             </div>
-          }
+          </div>
         </div>
 
         <!-- Source Payable Formula Card -->
@@ -605,9 +570,15 @@ export class DashboardComponent {
   });
 
   readonly todaysPaymentsSummary = computed(() => {
+    const activeOrderIds = new Set(this.ledger.clientOrders().map((o) => o.id));
     const payments = this.ledger
       .paymentRecords()
-      .filter((p) => p.targetType === 'ORDER' && p.date === this.todayDate);
+      .filter(
+        (p) =>
+          p.targetType === 'ORDER' &&
+          activeOrderIds.has(p.targetId) &&
+          p.date === this.todayDate,
+      );
     return {
       count: payments.length,
       totalPaise: payments.reduce((sum, p) => sum + p.amountPaise, 0),

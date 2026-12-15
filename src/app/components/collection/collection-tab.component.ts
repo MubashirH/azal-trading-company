@@ -233,7 +233,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                 class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
               >
                 <option value="ALL">All Clients</option>
-                @for (c of ledger.clients(); track c.id) {
+                @for (c of clientsWithOrders(); track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>
                 }
               </select>
@@ -356,7 +356,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                 } @empty {
                   <tr>
                     <td colspan="7" class="px-4 py-8 text-center text-sm text-slate-500">
-                      No clients match the active filters.
+                      No clients with orders match the active filters.
                     </td>
                   </tr>
                 }
@@ -455,7 +455,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
               (ngModelChange)="switchModalClient($event)"
               class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
             >
-              @for (c of ledger.clients(); track c.id) {
+              @for (c of clientsWithOrders(); track c.id) {
                 <option [value]="c.id">
                   {{ c.name }} (Due: {{ formatCurrency(getClientAllTimeDuePaise(c.id), false) }})
                 </option>
@@ -637,13 +637,21 @@ export class CollectionTabComponent {
     notes: [''],
   });
 
+  readonly clientsWithOrders = computed(() => {
+    const orderClientIds = new Set(this.ledger.clientOrders().map((o) => o.clientId));
+    return this.ledger.clients().filter((c) => orderClientIds.has(c.id));
+  });
+
   readonly clientsWithDueCount = computed(
-    () => this.ledger.clientSalesAnalytics().filter((c) => c.balanceDuePaise > 0).length,
+    () =>
+      this.ledger
+        .clientSalesAnalytics()
+        .filter((c) => c.orderCount > 0 && c.balanceDuePaise > 0).length,
   );
 
   readonly collectionRatePct = computed(() => {
     const billed = this.ledger.periodOrderRevenuePaise();
-    if (billed <= 0) return 100;
+    if (billed <= 0) return 0;
     return Math.min(100, Math.round((this.ledger.periodOrderPaidPaise() / billed) * 100));
   });
 
@@ -652,6 +660,7 @@ export class CollectionTabComponent {
     const query = this.clientSearch().trim().toLowerCase();
 
     return this.ledger.clientSalesAnalytics().filter((row) => {
+      if (row.orderCount <= 0) return false;
       if (query && !row.clientName.toLowerCase().includes(query)) return false;
       if (status === 'DUE' && row.balanceDuePaise <= 0) return false;
       if (status === 'OVERPAID' && row.overpaymentPaise <= 0) return false;
@@ -702,18 +711,28 @@ export class CollectionTabComponent {
   }
 
   openQuickCollectionModal(): void {
-    const firstWithDue = this.ledger
-      .clients()
-      .find((c) => this.getClientAllTimeDuePaise(c.id) > 0);
-    const targetId = firstWithDue?.id ?? this.ledger.clients()[0]?.id ?? null;
+    const orderedClients = this.clientsWithOrders();
+    const firstWithDue = orderedClients.find((c) => this.getClientAllTimeDuePaise(c.id) > 0);
+    const targetId = firstWithDue?.id ?? orderedClients[0]?.id ?? null;
     if (targetId) {
       this.openClientCollectionModal(targetId);
     } else {
-      this.ledger.showToast('No clients yet. Create a client order first to track collections.', 'info');
+      this.ledger.showToast(
+        'No client orders yet. Create a client order first to track collections.',
+        'info',
+      );
     }
   }
 
   openClientCollectionModal(clientId: string): void {
+    const hasOrder = this.ledger.clientOrders().some((o) => o.clientId === clientId);
+    if (!hasOrder) {
+      this.ledger.showToast(
+        'This client has no orders yet. Create an order first to record collections.',
+        'info',
+      );
+      return;
+    }
     this.collectionError.set(null);
     this.activeClientId.set(clientId);
     const duePaise = this.getClientAllTimeDuePaise(clientId);

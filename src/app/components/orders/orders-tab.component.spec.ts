@@ -319,21 +319,21 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(productButtons[0]?.textContent).toContain('Rasi');
     expect(productButtons[0]?.textContent).toContain('38');
 
-    const actionButtons = Array.from(
-      el.querySelectorAll('.sm\\:grid-cols-3 button') as NodeListOf<HTMLButtonElement>,
+    const actionCards = Array.from(
+      el.querySelectorAll('[data-action-card]') as NodeListOf<HTMLElement>,
     );
-    expect(actionButtons.length).toBe(3);
-    expect(actionButtons[0]?.textContent).toContain("Today's Orders");
-    expect(actionButtons[1]?.textContent).toContain("Today's Payments Received");
-    expect(actionButtons[2]?.textContent).toContain('Collection');
-    expect(actionButtons[2]?.textContent).not.toContain('Current Stock');
+    expect(actionCards.length).toBe(3);
+    expect(actionCards[0]?.textContent).toContain("Today's Orders");
+    expect(actionCards[1]?.textContent).toContain("Today's Payments Received");
+    expect(actionCards[2]?.textContent).toContain('Collection');
+    expect(actionCards[2]?.textContent).not.toContain('Current Stock');
 
     // Clicking Collection card navigates to collection tab
-    actionButtons[2].click();
+    actionCards[2].click();
     expect(ledger.activeTab()).toBe('collection');
 
     // Clicking Today's Orders navigates to orders with today's date filter
-    actionButtons[0].click();
+    actionCards[0].click();
     expect(ledger.activeTab()).toBe('orders');
     expect(ledger.orderDateFilter()).toBe(getTodayIsoDate());
   });
@@ -353,13 +353,30 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(el.textContent).not.toContain('Role');
     expect(el.textContent).not.toContain('SOURCE (Single Source)');
 
-    // Searchable Location options include all 4 required locations
+    // Modal is centered with increased height
+    const modalBackdrop = el.querySelector('div[appKeepFocusedVisible]') as HTMLElement;
+    const modalSection = el.querySelector('section') as HTMLElement;
+    expect(modalBackdrop.className).toContain('items-center');
+    expect(modalSection.className).toContain('h-[min(580px,85dvh)]');
+
+    // Searchable Location options include all 4 required locations and stay within modal height
     const locTrigger = el.querySelector(
       'button[aria-label="Select client location"]',
     ) as HTMLButtonElement;
     expect(locTrigger).not.toBeNull();
+
+    modalSection.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 680, height: 580, left: 0, right: 390, width: 390, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect;
+    locTrigger.getBoundingClientRect = () =>
+      ({ top: 276, bottom: 316, height: 40, left: 20, right: 370, width: 350, x: 20, y: 276, toJSON: () => ({}) }) as DOMRect;
+
     locTrigger.click();
     fixture.detectChanges();
+
+    const dropdown = el.querySelector('[data-location-dropdown]') as HTMLElement;
+    expect(dropdown).not.toBeNull();
+    expect(comp.locationDropdownMaxHeightPx()).toBe(334);
+    expect(dropdown.style.maxHeight).toBe('334px');
 
     const optionTexts = Array.from(
       el.querySelectorAll('[data-location-options] button') as NodeListOf<HTMLButtonElement>,
@@ -459,13 +476,45 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
 
-    const alertBox = el.querySelector('[data-overdue-collection-alerts]');
-    expect(alertBox).not.toBeNull();
-    expect(alertBox!.textContent).toContain('Overdue Traders');
-    expect(alertBox!.textContent).toContain('Collection Pending');
-    expect(alertBox!.textContent).toContain('₹4,000.00');
-    expect(alertBox!.textContent).not.toContain('Day14 Mart');
-    expect(alertBox!.textContent).not.toContain('Recent Stores');
+    const alertList = el.querySelector('[data-overdue-collection-alerts]') as HTMLElement;
+    expect(alertList).not.toBeNull();
+    // Minimal non-tabular layout (no <table>)
+    expect(alertList.querySelector('table')).toBeNull();
+    expect(el.querySelector('[data-action-card="collection"]')?.textContent).toContain(
+      'Collection Pending',
+    );
+    expect(alertList.textContent).toContain('Overdue Traders');
+    expect(alertList.textContent).toContain('₹4,000.00');
+    expect(alertList.textContent).not.toContain('Day14 Mart');
+    expect(alertList.textContent).not.toContain('Recent Stores');
+    // Only 1 client -> no vertical scroll class yet
+    expect(alertList.className).not.toContain('overflow-y-auto');
+
+    // Add 2 more overdue clients (total 3 > 2) -> enables vertical scroll
+    const cOverdue2 = ledger.saveParty({ name: 'Second Overdue', type: PartyType.CLIENT }).data!;
+    const cOverdue3 = ledger.saveParty({ name: 'Third Overdue', type: PartyType.CLIENT }).data!;
+    ledger.addClientOrder({
+      date: shiftDays(16),
+      clientId: cOverdue2.id,
+      productType: ProductType.RASI,
+      bags: 2,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 100_000,
+    });
+    ledger.addClientOrder({
+      date: shiftDays(18),
+      clientId: cOverdue3.id,
+      productType: ProductType.RASI,
+      bags: 2,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 50_000,
+    });
+    fixture.detectChanges();
+
+    expect(alertList.querySelectorAll('[data-overdue-client]').length).toBe(3);
+    expect(alertList.className).toContain('overflow-y-auto');
 
     // Clicking overdue client row opens Collection for that exact client
     const overdueBtn = el.querySelector(
@@ -495,13 +544,18 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     const comp = fixture.componentInstance;
     const el: HTMLElement = fixture.nativeElement;
 
-    // All 4 product types have their own dedicated bags & rate inputs (no single product select)
+    // All 4 product types have their own dedicated bags & rate inputs and display latest purchase rate
     const productRows = el.querySelectorAll('[data-product-row]');
     expect(productRows.length).toBe(PRODUCT_TYPES.length);
     for (const pt of PRODUCT_TYPES) {
       expect(el.querySelector(`input[aria-label="${pt} bags"]`)).not.toBeNull();
       expect(el.querySelector(`input[aria-label="${pt} rate per kg"]`)).not.toBeNull();
     }
+    expect(productRows[0].textContent).toContain('₹50.00/kg'); // Rasi latest purchase rate
+    expect(productRows[1].textContent).toContain('₹52.00/kg'); // Sanna Medium latest purchase rate
+    expect(productRows[2].textContent).toContain('₹48.00/kg'); // Medium latest purchase rate
+    expect(productRows[3].textContent).toContain('₹50.00/kg'); // Best Rasi latest purchase rate
+    expect(productRows[0].textContent).not.toContain('in stock');
 
     // Initially invalid until at least 1 product has bags entered
     expect(comp.orderForm.invalid).toBe(true);

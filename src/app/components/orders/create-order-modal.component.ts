@@ -47,6 +47,7 @@ interface ProductLinePreview {
   bags: number;
   kg: number;
   ratePaise: number;
+  purchaseRatePaise: number | null;
   totalPaise: number;
   stockBags: number;
   isActive: boolean;
@@ -248,11 +249,15 @@ interface ProductLinePreview {
                         </div>
                         <div class="min-w-0">
                           <p class="truncate text-xs font-semibold text-slate-900">{{ pt }}</p>
-                          <p
-                            class="text-[11px] tabular-nums"
-                            [ngClass]="preview.stockBags > 0 ? 'text-slate-500' : 'text-rose-600 font-medium'"
-                          >
-                            {{ preview.stockBags }} {{ preview.stockBags === 1 ? 'bag' : 'bags' }} in stock
+                          <p class="text-[11px] text-slate-500 tabular-nums">
+                            @if (preview.purchaseRatePaise !== null) {
+                              Buy:
+                              <span class="font-medium text-slate-700">
+                                {{ formatCurrency(preview.purchaseRatePaise) }}/kg
+                              </span>
+                            } @else {
+                              Buy: —
+                            }
                           </p>
                         </div>
                       </div>
@@ -523,14 +528,33 @@ export class CreateOrderModalComponent {
     );
   });
 
+  readonly latestPurchaseRateByProduct = computed<Record<ProductType, number | null>>(() => {
+    const entries = this.ledger.inventoryEntries();
+    const rates: Record<ProductType, number | null> = {
+      [ProductType.RASI]: null,
+      [ProductType.SANNA_MEDIUM]: null,
+      [ProductType.MEDIUM]: null,
+      [ProductType.BEST_RASI]: null,
+    };
+    for (const pt of PRODUCT_TYPES) {
+      const latest = entries
+        .filter((e) => e.productType === pt)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
+      rates[pt] = latest ? latest.ratePerKgPaise : null;
+    }
+    return rates;
+  });
+
   readonly liveOrderPreview = computed(() => {
     const val = this.orderFormVal();
     const stockMap = this.ledger.stockBagsByProduct();
+    const purchaseRates = this.latestPurchaseRateByProduct();
     const rawLines = val?.products ?? [];
 
     const lines: ProductLinePreview[] = PRODUCT_TYPES.map((pt, idx) => {
       const row = rawLines[idx];
       const stockBags = stockMap[pt] ?? 0;
+      const purchaseRatePaise = purchaseRates[pt] ?? null;
       const rawBags = row?.bags;
       const isEmptyBags = rawBags === null || rawBags === undefined || (rawBags as unknown) === '';
       const parsedBags = isEmptyBags ? 0 : Number(rawBags);
@@ -549,6 +573,7 @@ export class CreateOrderModalComponent {
         bags,
         kg: bagsToKg(bags),
         ratePaise,
+        purchaseRatePaise,
         totalPaise,
         stockBags,
         isActive,

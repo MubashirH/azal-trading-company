@@ -482,3 +482,62 @@ html.dark .app-toast.bg-indigo-50 {
   border-color: #3730a3;
   color: #e0e7ff;
 }
+
+/* ==========================================================================
+   Distinct Table Column Borders (Light & Dark Mode + Sticky + Rowspan Safe)
+   ========================================================================== */
+table thead tr {
+  border-bottom: 1px solid #cbd5e1;
+}
+
+table thead th,
+table tbody td {
+  border-right: 1px solid #cbd5e1;
+}
+
+table th.border-l,
+table td.border-l {
+  border-left-color: #cbd5e1;
+}
+
+table thead th:last-child,
+table tbody:not([data-order-group]):not([data-inventory-group]) > tr > td:last-child,
+table tbody[data-order-group] > tr:first-child > td:last-child,
+table tbody[data-inventory-group] > tr:first-child > td:last-child,
+table tbody td[colspan] {
+  border-right-width: 0;
+}
+
+/* Keep sticky left column divider pinned during horizontal scroll */
+table th.sticky.left-0,
+table td.sticky.left-0 {
+  border-right-color: #94a3b8;
+  box-shadow:
+    inset -1px 0 0 #94a3b8,
+    2px 0 6px -2px rgba(15, 23, 42, 0.14);
+}
+
+html.dark table thead tr {
+  border-bottom-color: #334155;
+}
+
+html.dark table thead th,
+html.dark table tbody td {
+  border-right-color: #334155;
+}
+
+html.dark table th.border-l,
+html.dark table td.border-l,
+html.dark table th.border-r,
+html.dark table td.border-r {
+  border-left-color: #334155;
+  border-right-color: #334155;
+}
+
+html.dark table th.sticky.left-0,
+html.dark table td.sticky.left-0 {
+  border-right-color: #475569;
+  box-shadow:
+    inset -1px 0 0 #475569,
+    2px 0 8px -2px rgba(2, 6, 23, 0.6);
+}

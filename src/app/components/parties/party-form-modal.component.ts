@@ -1,5 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   Check,
@@ -37,12 +47,14 @@ export const CLIENT_LOCATIONS: readonly string[] = [
     @if (isOpen()) {
       <div
         appKeepFocusedVisible
-        class="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
+        class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/45 p-4"
       >
         <section
-          class="max-h-[90dvh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
+          #modalPanel
+          (scroll)="updateLocationDropdownMaxHeight()"
+          class="flex h-[min(580px,85dvh)] w-full max-w-2xl flex-col overflow-x-hidden overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:h-[min(520px,85dvh)] sm:p-6"
         >
-          <div class="mb-4 flex items-start justify-between border-b border-slate-100 pb-3">
+          <div class="mb-4 flex shrink-0 items-start justify-between border-b border-slate-100 pb-3">
             <div class="flex items-center gap-2">
               <lucide-icon
                 [img]="editingParty() ? EditIcon : UserPlusIcon"
@@ -61,7 +73,7 @@ export const CLIENT_LOCATIONS: readonly string[] = [
             </button>
           </div>
 
-          <form [formGroup]="partyForm" (ngSubmit)="submitParty()" class="space-y-4">
+          <form [formGroup]="partyForm" (ngSubmit)="submitParty()" class="flex flex-1 flex-col space-y-4">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <!-- Client Name -->
               <div class="sm:col-span-2">
@@ -77,21 +89,11 @@ export const CLIENT_LOCATIONS: readonly string[] = [
                 }
               </div>
 
-              <!-- Phone -->
-              <div>
-                <label class="mb-1 block text-xs font-medium text-slate-700">Phone</label>
-                <input
-                  type="tel"
-                  formControlName="phone"
-                  placeholder="+91 98xxx xxxxx"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                />
-              </div>
-
               <!-- Searchable Location Options List -->
               <div class="relative">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Location</label>
                 <button
+                  #locationTrigger
                   type="button"
                   aria-label="Select client location"
                   [attr.aria-expanded]="locationDropdownOpen()"
@@ -112,10 +114,12 @@ export const CLIENT_LOCATIONS: readonly string[] = [
 
                 @if (locationDropdownOpen()) {
                   <div
-                    class="absolute z-30 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+                    data-location-dropdown
+                    [style.max-height.px]="locationDropdownMaxHeightPx()"
+                    class="absolute z-30 mt-1.5 flex max-h-64 w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
                   >
                     <!-- Search Input -->
-                    <div class="relative border-b border-slate-100 p-2">
+                    <div class="relative shrink-0 border-b border-slate-100 p-2">
                       <lucide-icon
                         [img]="SearchIcon"
                         class="pointer-events-none absolute top-1/2 left-4 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
@@ -131,7 +135,7 @@ export const CLIENT_LOCATIONS: readonly string[] = [
                       />
                     </div>
 
-                    <div class="max-h-52 overflow-y-auto py-1" data-location-options>
+                    <div class="min-h-0 flex-1 overflow-y-auto py-1" data-location-options>
                       @for (loc of filteredLocations(); track loc) {
                         <button
                           type="button"
@@ -168,6 +172,17 @@ export const CLIENT_LOCATIONS: readonly string[] = [
                   </div>
                 }
               </div>
+
+              <!-- Phone -->
+              <div>
+                <label class="mb-1 block text-xs font-medium text-slate-700">Phone</label>
+                <input
+                  type="tel"
+                  formControlName="phone"
+                  placeholder="+91 98xxx xxxxx"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                />
+              </div>
             </div>
 
             <div>
@@ -184,7 +199,7 @@ export const CLIENT_LOCATIONS: readonly string[] = [
               <p class="text-xs font-medium text-rose-600">{{ partyError() }}</p>
             }
 
-            <div class="flex justify-end gap-2 pt-2">
+            <div class="mt-auto flex justify-end gap-2 pt-4">
               <button
                 type="button"
                 (click)="close()"
@@ -227,10 +242,14 @@ export class PartyFormModalComponent {
   readonly CheckIcon = Check;
   readonly XIcon = X;
 
+  readonly modalPanelRef = viewChild<ElementRef<HTMLElement>>('modalPanel');
+  readonly locationTriggerRef = viewChild<ElementRef<HTMLElement>>('locationTrigger');
+
   readonly partyError = signal<string | null>(null);
   readonly locationDropdownOpen = signal<boolean>(false);
   readonly locationSearch = signal<string>('');
   readonly selectedLocation = signal<string>('');
+  readonly locationDropdownMaxHeightPx = signal<number | null>(null);
 
   readonly filteredLocations = computed<string[]>(() => {
     const q = this.locationSearch().trim().toLowerCase();
@@ -263,6 +282,7 @@ export class PartyFormModalComponent {
       this.partyError.set(null);
       this.locationDropdownOpen.set(false);
       this.locationSearch.set('');
+      this.locationDropdownMaxHeightPx.set(null);
       const party = this.editingParty();
       if (party) {
         const loc = party.location ?? '';
@@ -283,13 +303,62 @@ export class PartyFormModalComponent {
         });
       }
     });
+
+    effect((onCleanup) => {
+      if (!this.isOpen() || !this.locationDropdownOpen()) {
+        return;
+      }
+
+      this.updateLocationDropdownMaxHeight();
+      if (typeof window === 'undefined') {
+        return;
+      }
+
+      const handleResize = () => this.updateLocationDropdownMaxHeight();
+      window.addEventListener('resize', handleResize);
+      const vv = window.visualViewport;
+      vv?.addEventListener('resize', handleResize);
+      vv?.addEventListener('scroll', handleResize);
+
+      onCleanup(() => {
+        window.removeEventListener('resize', handleResize);
+        vv?.removeEventListener('resize', handleResize);
+        vv?.removeEventListener('scroll', handleResize);
+      });
+    });
   }
 
   toggleLocationDropdown(): void {
-    this.locationDropdownOpen.update((open) => !open);
-    if (this.locationDropdownOpen()) {
+    const nextOpen = !this.locationDropdownOpen();
+    this.locationDropdownOpen.set(nextOpen);
+    if (nextOpen) {
       this.locationSearch.set('');
+      this.updateLocationDropdownMaxHeight();
     }
+  }
+
+  updateLocationDropdownMaxHeight(): void {
+    if (!this.locationDropdownOpen()) {
+      return;
+    }
+
+    const panel = this.modalPanelRef()?.nativeElement;
+    const trigger = this.locationTriggerRef()?.nativeElement;
+    if (!panel || !trigger) {
+      return;
+    }
+
+    const panelRect = panel.getBoundingClientRect();
+    const triggerRect = trigger.getBoundingClientRect();
+    if (panelRect.height <= 0) {
+      this.locationDropdownMaxHeightPx.set(null);
+      return;
+    }
+
+    // Keep the dropdown strictly within the modal's visible bottom boundary without triggering modal scroll.
+    const maxWithinModal = Math.max(0, Math.floor(panelRect.bottom - triggerRect.bottom - 10));
+    const preferred = Math.floor(panelRect.bottom - triggerRect.bottom - 30);
+    this.locationDropdownMaxHeightPx.set(Math.min(maxWithinModal, Math.max(88, preferred)));
   }
 
   selectLocation(location: string): void {

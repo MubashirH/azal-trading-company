@@ -10,23 +10,35 @@ import {
 import { FormsModule } from '@angular/forms';
 import {
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Coins,
+  Edit3,
   Fuel,
   LucideAngularModule,
   Plus,
   Receipt,
+  Trash2,
   Users,
+  X,
 } from 'lucide-angular';
-import { ExpenseCategory } from '../../models/ledger.models';
+import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
+import { ExpenseCategory, ExpenseEntry } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
-import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-math.util';
+import {
+  formatDateShort,
+  formatInr,
+  getTodayIsoDate,
+  paiseToRupees,
+  rupeesToPaise,
+} from '../../utils/ledger-math.util';
+import { expenseStyle } from '../../utils/product-style.util';
 
 @Component({
   selector: 'app-expenses-dock',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule, KeepFocusedVisibleDirective],
   template: `
     <section
       aria-label="Expenses"
@@ -59,13 +71,17 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
 
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-3">
             <!-- Today's Expense & Total Expense -->
-            <div class="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-xs">
+            <div
+              class="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-xs"
+            >
               <span class="text-slate-500">Today:</span>
               <span class="font-bold text-slate-900">
                 {{ formatCurrency(ledger.todayExpensesPaise()) }}
               </span>
             </div>
-            <div class="flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-xs">
+            <div
+              class="flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] tabular-nums sm:gap-1.5 sm:px-2.5 sm:text-xs"
+            >
               <span class="text-indigo-700">Total:</span>
               <span class="font-bold text-indigo-950">
                 {{ formatCurrency(ledger.totalExpensesPaise()) }}
@@ -116,7 +132,7 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                 />
               </div>
 
-              <!-- Petrol Input + (+) Button -->
+              <!-- Petrol Input + (+) Button + Edit Today Button -->
               <div class="min-w-0">
                 <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-orange-700">
                   <lucide-icon [img]="FuelIcon" class="h-3 w-3 text-orange-500" />
@@ -144,10 +160,19 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
+                  <button
+                    type="button"
+                    (click)="openEditTodayModal(ExpenseCategory.PETROL)"
+                    aria-label="Edit today's Petrol expenses"
+                    title="Edit today's Petrol expenses"
+                    class="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50/70 text-amber-700 transition hover:bg-amber-100 sm:h-[34px] sm:w-[34px]"
+                  >
+                    <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 
-              <!-- Labour Input + (+) Button -->
+              <!-- Labour Input + (+) Button + Edit Today Button -->
               <div class="min-w-0">
                 <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-sky-700">
                   <lucide-icon [img]="UsersIcon" class="h-3 w-3 text-sky-500" />
@@ -175,10 +200,19 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
+                  <button
+                    type="button"
+                    (click)="openEditTodayModal(ExpenseCategory.LABOUR)"
+                    aria-label="Edit today's Labour expenses"
+                    title="Edit today's Labour expenses"
+                    class="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-sky-700 transition hover:bg-sky-100 sm:h-[34px] sm:w-[34px]"
+                  >
+                    <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 
-              <!-- Miscellaneous Input + (+) Button -->
+              <!-- Miscellaneous Input + (+) Button + Edit Today Button -->
               <div class="min-w-0">
                 <label class="mb-1 inline-flex items-center gap-1 text-[11px] font-medium text-violet-700">
                   <lucide-icon [img]="CoinsIcon" class="h-3 w-3 text-violet-500" />
@@ -206,6 +240,15 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
                   >
                     <lucide-icon [img]="PlusIcon" class="h-4 w-4" />
                   </button>
+                  <button
+                    type="button"
+                    (click)="openEditTodayModal(ExpenseCategory.MISCELLANEOUS)"
+                    aria-label="Edit today's Miscellaneous expenses"
+                    title="Edit today's Miscellaneous expenses"
+                    class="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-violet-200 bg-violet-50/60 text-violet-700 transition hover:bg-violet-100 sm:h-[34px] sm:w-[34px]"
+                  >
+                    <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -217,6 +260,107 @@ import { formatInr, getTodayIsoDate, rupeesToPaise } from '../../utils/ledger-ma
         }
       </div>
     </section>
+
+    <!-- Edit Today's Expenses Modal -->
+    @if (editingCategory(); as category) {
+      @let style = getExpenseStyle(category);
+      <div
+        appKeepFocusedVisible
+        class="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
+      >
+        <div
+          data-edit-today-expenses-modal
+          class="max-h-[85dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
+        >
+          <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                [ngClass]="style.iconBox"
+              >
+                <lucide-icon [img]="style.icon" class="h-4 w-4" />
+              </div>
+              <div>
+                <h3 class="text-base font-semibold text-slate-900">
+                  Edit Today's {{ style.label }} Expenses
+                </h3>
+                <p class="text-xs text-slate-500 tabular-nums">
+                  {{ formatDate(todayDate) }} • Today's {{ style.label }}:
+                  <strong class="text-slate-800">{{ formatCurrency(editingCategoryTodayTotalPaise()) }}</strong>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="closeEditTodayModal()"
+              class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <lucide-icon [img]="XIcon" class="h-5 w-5" />
+            </button>
+          </div>
+
+          <div class="mt-4 space-y-2.5">
+            @for (entry of todayEntriesForEditingCategory(); track entry.id; let idx = $index) {
+              <div
+                [attr.data-today-expense-row]="entry.id"
+                class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5"
+              >
+                <span class="w-6 shrink-0 text-center text-xs font-semibold text-slate-500 tabular-nums">
+                  #{{ idx + 1 }}
+                </span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  inputmode="decimal"
+                  [attr.aria-label]="style.label + ' expense entry ' + (idx + 1)"
+                  [ngModel]="getEditDraft(entry)"
+                  (ngModelChange)="setEditDraft(entry.id, $event)"
+                  (keydown.enter)="updateTodayExpense(entry)"
+                  class="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  (click)="updateTodayExpense(entry)"
+                  [attr.aria-label]="'Update ' + style.label + ' expense ' + (idx + 1)"
+                  class="inline-flex h-[38px] shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition hover:bg-slate-800 sm:h-[34px]"
+                >
+                  <lucide-icon [img]="CheckIcon" class="h-3.5 w-3.5" />
+                  Update
+                </button>
+                <button
+                  type="button"
+                  (click)="deleteTodayExpense(entry)"
+                  [attr.aria-label]="'Delete ' + style.label + ' expense ' + (idx + 1)"
+                  title="Delete expense"
+                  class="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/70 text-rose-600 transition hover:bg-rose-100 sm:h-[34px] sm:w-[34px]"
+                >
+                  <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            } @empty {
+              <p class="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-6 text-center text-xs text-slate-500">
+                No {{ style.label }} expenses recorded for today ({{ formatDate(todayDate) }}).
+              </p>
+            }
+
+            @if (editModalError()) {
+              <p class="text-xs font-medium text-rose-600">{{ editModalError() }}</p>
+            }
+          </div>
+
+          <div class="mt-5 flex justify-end">
+            <button
+              type="button"
+              (click)="closeEditTodayModal()"
+              class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    }
   `,
 })
 export class ExpensesDockComponent implements OnInit {
@@ -230,8 +374,12 @@ export class ExpensesDockComponent implements OnInit {
   readonly UsersIcon = Users;
   readonly CoinsIcon = Coins;
   readonly PlusIcon = Plus;
+  readonly EditIcon = Edit3;
+  readonly CheckIcon = Check;
+  readonly TrashIcon = Trash2;
   readonly ChevronUpIcon = ChevronUp;
   readonly ChevronDownIcon = ChevronDown;
+  readonly XIcon = X;
 
   readonly todayDate = getTodayIsoDate();
   readonly isExpanded = signal<boolean>(false);
@@ -241,6 +389,10 @@ export class ExpensesDockComponent implements OnInit {
   readonly labourAmount = signal<string | number>('');
   readonly miscAmount = signal<string | number>('');
   readonly expenseError = signal<string | null>(null);
+
+  readonly editingCategory = signal<ExpenseCategory | null>(null);
+  readonly editDrafts = signal<Record<string, string | number>>({});
+  readonly editModalError = signal<string | null>(null);
 
   readonly bottomOffsetPx = signal<number>(this.computeViewportMetrics().bottomOffset);
   readonly keyboardOpen = signal<boolean>(this.computeViewportMetrics().keyboardOpen);
@@ -253,6 +405,18 @@ export class ExpensesDockComponent implements OnInit {
       .filter((e) => e.date === date)
       .reduce((sum, e) => sum + e.amountPaise, 0);
   });
+
+  readonly todayEntriesForEditingCategory = computed<ExpenseEntry[]>(() => {
+    const category = this.editingCategory();
+    if (!category) return [];
+    return this.ledger
+      .expenseEntries()
+      .filter((e) => e.category === category && e.date === this.todayDate);
+  });
+
+  readonly editingCategoryTodayTotalPaise = computed(() =>
+    this.todayEntriesForEditingCategory().reduce((sum, e) => sum + e.amountPaise, 0),
+  );
 
   ngOnInit(): void {
     if (typeof window === 'undefined') return;
@@ -321,6 +485,57 @@ export class ExpensesDockComponent implements OnInit {
     this.isExpanded.update((v) => !v);
   }
 
+  openEditTodayModal(category: ExpenseCategory): void {
+    this.editModalError.set(null);
+    this.editingCategory.set(category);
+    const entries = this.ledger
+      .expenseEntries()
+      .filter((e) => e.category === category && e.date === this.todayDate);
+    const nextDrafts: Record<string, string | number> = {};
+    for (const e of entries) {
+      nextDrafts[e.id] = paiseToRupees(e.amountPaise);
+    }
+    this.editDrafts.set(nextDrafts);
+  }
+
+  closeEditTodayModal(): void {
+    this.editingCategory.set(null);
+    this.editModalError.set(null);
+  }
+
+  getEditDraft(entry: ExpenseEntry): string | number {
+    const drafts = this.editDrafts();
+    return entry.id in drafts ? drafts[entry.id] : paiseToRupees(entry.amountPaise);
+  }
+
+  setEditDraft(entryId: string, value: string | number): void {
+    this.editDrafts.update((d) => ({ ...d, [entryId]: value }));
+  }
+
+  updateTodayExpense(entry: ExpenseEntry): void {
+    this.editModalError.set(null);
+    const amountPaise = rupeesToPaise(this.getEditDraft(entry));
+    const res = this.ledger.updateExpenseEntry({
+      expenseId: entry.id,
+      amountPaise,
+    });
+    if (!res.ok) {
+      this.editModalError.set(res.error ?? 'Enter an amount greater than ₹0.00.');
+      return;
+    }
+    this.setEditDraft(entry.id, paiseToRupees(amountPaise));
+  }
+
+  deleteTodayExpense(entry: ExpenseEntry): void {
+    this.editModalError.set(null);
+    this.ledger.deleteExpenseEntry(entry.id);
+    this.editDrafts.update((d) => {
+      const copy = { ...d };
+      delete copy[entry.id];
+      return copy;
+    });
+  }
+
   saveExpense(category: ExpenseCategory): void {
     this.expenseError.set(null);
     const rawValue =
@@ -349,6 +564,14 @@ export class ExpensesDockComponent implements OnInit {
     } else {
       this.miscAmount.set('');
     }
+  }
+
+  getExpenseStyle(category: ExpenseCategory) {
+    return expenseStyle(category);
+  }
+
+  formatDate(dateStr: string): string {
+    return formatDateShort(dateStr);
   }
 
   formatCurrency(paise: number): string {

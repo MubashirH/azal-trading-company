@@ -708,7 +708,7 @@ interface DonutSegment {
               </div>
             </div>
             <span class="text-xs font-medium text-slate-500">
-              {{ ledger.clients().length }} clients
+              {{ ledger.clientSalesAnalytics().length }} client(s)
             </span>
           </div>
 
@@ -757,6 +757,10 @@ interface DonutSegment {
                   ></div>
                 </div>
               </div>
+            } @empty {
+              <p class="py-6 text-center text-xs text-slate-400">
+                No client orders recorded for the selected period.
+              </p>
             }
           </div>
         </section>

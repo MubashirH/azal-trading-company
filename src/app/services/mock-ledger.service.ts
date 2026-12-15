@@ -159,8 +159,12 @@ export class MockLedgerService {
 
   readonly filteredOrderPayments = computed<PaymentRecord[]>(() => {
     const month = this.selectedMonth();
+    const activeOrderIds = new Set(this.clientOrders().map((o) => o.id));
     const list = this.paymentRecords().filter(
-      (p) => p.targetType === 'ORDER' && (month === 'ALL' || p.monthKey === month),
+      (p) =>
+        p.targetType === 'ORDER' &&
+        activeOrderIds.has(p.targetId) &&
+        (month === 'ALL' || p.monthKey === month),
     );
     return [...list].sort((a, b) => b.date.localeCompare(a.date));
   });
@@ -575,6 +579,7 @@ export class MockLedgerService {
           collectionPct,
         };
       })
+      .filter((row) => row.orderCount > 0)
       .sort((a, b) => b.revenuePaise - a.revenuePaise);
   });
 
@@ -622,8 +627,12 @@ export class MockLedgerService {
   }
 
   getOrderPaymentsForClient(clientId: string): PaymentRecord[] {
+    const activeOrderIds = new Set(this.clientOrders().map((o) => o.id));
     return this.paymentRecords()
-      .filter((p) => p.targetType === 'ORDER' && p.partyId === clientId)
+      .filter(
+        (p) =>
+          p.targetType === 'ORDER' && p.partyId === clientId && activeOrderIds.has(p.targetId),
+      )
       .sort((a, b) => b.date.localeCompare(a.date));
   }
 
@@ -2045,6 +2054,56 @@ export class MockLedgerService {
     };
     this.showToast(`Added ${labelMap[input.category]} expense for ${formatDateShort(date)}.`);
     return { ok: true, data: entry };
+  }
+
+  updateExpenseEntry(input: {
+    expenseId: string;
+    amountPaise: number;
+  }): ActionResult<ExpenseEntry> {
+    const existing = this.expenseEntries().find((e) => e.id === input.expenseId);
+    if (!existing) {
+      return { ok: false, error: 'Expense entry not found.' };
+    }
+    const amountPaise = Math.trunc(input.amountPaise);
+    if (amountPaise <= 0) {
+      return { ok: false, error: 'Expense amount must be greater than ₹0.00.' };
+    }
+
+    let updated: ExpenseEntry | undefined;
+    this.expenseEntries.update((list) =>
+      list.map((e) => {
+        if (e.id !== existing.id) return e;
+        updated = { ...e, amountPaise };
+        return updated;
+      }),
+    );
+    this.persistState();
+
+    const labelMap: Record<ExpenseCategory, string> = {
+      PETROL: 'Petrol',
+      LABOUR: 'Labour',
+      MISCELLANEOUS: 'Miscellaneous',
+    };
+    this.showToast(`Updated ${labelMap[existing.category]} expense.`);
+    return { ok: true, data: updated };
+  }
+
+  deleteExpenseEntry(expenseId: string): ActionResult {
+    const existing = this.expenseEntries().find((e) => e.id === expenseId);
+    if (!existing) {
+      return { ok: false, error: 'Expense entry not found.' };
+    }
+
+    this.expenseEntries.update((list) => list.filter((e) => e.id !== expenseId));
+    this.persistState();
+
+    const labelMap: Record<ExpenseCategory, string> = {
+      PETROL: 'Petrol',
+      LABOUR: 'Labour',
+      MISCELLANEOUS: 'Miscellaneous',
+    };
+    this.showToast(`Deleted ${labelMap[existing.category]} expense.`, 'info');
+    return { ok: true };
   }
 
   // ---------- Clear, Seed & Persistence ----------
