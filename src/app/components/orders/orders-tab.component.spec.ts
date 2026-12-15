@@ -6,6 +6,7 @@ import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
 import { InventoryTabComponent } from '../inventory/inventory-tab.component';
+import { CLIENT_LOCATIONS, PartyFormModalComponent } from '../parties/party-form-modal.component';
 import { WastageTabComponent } from '../wastage/wastage-tab.component';
 import { CreateOrderModalComponent } from './create-order-modal.component';
 import { OrdersTabComponent } from './orders-tab.component';
@@ -324,12 +325,156 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(actionButtons.length).toBe(3);
     expect(actionButtons[0]?.textContent).toContain("Today's Orders");
     expect(actionButtons[1]?.textContent).toContain("Today's Payments Received");
-    expect(actionButtons[2]?.textContent).toContain('Current Stock');
+    expect(actionButtons[2]?.textContent).toContain('Collection');
+    expect(actionButtons[2]?.textContent).not.toContain('Current Stock');
+
+    // Clicking Collection card navigates to collection tab
+    actionButtons[2].click();
+    expect(ledger.activeTab()).toBe('collection');
 
     // Clicking Today's Orders navigates to orders with today's date filter
     actionButtons[0].click();
     expect(ledger.activeTab()).toBe('orders');
     expect(ledger.orderDateFilter()).toBe(getTodayIsoDate());
+  });
+
+  it('removes Role from Add New Client modal and provides searchable preset locations', async () => {
+    await TestBed.configureTestingModule({
+      imports: [PartyFormModalComponent],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(PartyFormModalComponent);
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // Role section removed
+    expect(el.textContent).not.toContain('Role');
+    expect(el.textContent).not.toContain('SOURCE (Single Source)');
+
+    // Searchable Location options include all 4 required locations
+    const locTrigger = el.querySelector(
+      'button[aria-label="Select client location"]',
+    ) as HTMLButtonElement;
+    expect(locTrigger).not.toBeNull();
+    locTrigger.click();
+    fixture.detectChanges();
+
+    const optionTexts = Array.from(
+      el.querySelectorAll('[data-location-options] button') as NodeListOf<HTMLButtonElement>,
+    ).map((b) => b.textContent?.trim());
+    expect(optionTexts).toEqual([
+      'Yeshwantpura',
+      'Nelamangala',
+      'Old Tarak Pete (OT Pete)',
+      'Anti Pete',
+    ]);
+    expect(CLIENT_LOCATIONS).toEqual([
+      'Yeshwantpura',
+      'Nelamangala',
+      'Old Tarak Pete (OT Pete)',
+      'Anti Pete',
+    ]);
+
+    // Search filters matching preset locations
+    comp.locationSearch.set('Pete');
+    fixture.detectChanges();
+    expect(comp.filteredLocations()).toEqual(['Old Tarak Pete (OT Pete)', 'Anti Pete']);
+
+    // Selecting a location & submitting saves a CLIENT party cleanly
+    comp.selectLocation('Old Tarak Pete (OT Pete)');
+    comp.partyForm.controls.name.setValue('Pete Wholesale Mart');
+    let savedParty: { name: string; type: string; location?: string } | null = null;
+    comp.saved.subscribe((p) => (savedParty = p));
+    comp.submitParty();
+    fixture.detectChanges();
+
+    expect(savedParty).not.toBeNull();
+    expect(savedParty!.type).toBe(PartyType.CLIENT);
+    expect(savedParty!.location).toBe('Old Tarak Pete (OT Pete)');
+  });
+
+  it('shows Dashboard Collection Pending notification only for clients with partial orders older than 14 days', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DashboardComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const shiftDays = (daysAgo: number): string => {
+      const todayIso = getTodayIsoDate();
+      const [y, m, d] = todayIso.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d - daysAgo));
+      return dt.toISOString().slice(0, 10);
+    };
+
+    // Add stock + 3 clients: 15 days ago (overdue), 14 days ago (not yet >14), 5 days ago (recent)
+    ledger.addInventoryEntry({
+      date: shiftDays(20),
+      sourceId: 'src-1',
+      productType: ProductType.RASI,
+      bags: 30,
+      ratePerKgPaise: 5000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 0,
+    });
+    const cOverdue = ledger.saveParty({ name: 'Overdue Traders', type: PartyType.CLIENT }).data!;
+    const cDay14 = ledger.saveParty({ name: 'Day14 Mart', type: PartyType.CLIENT }).data!;
+    const cRecent = ledger.saveParty({ name: 'Recent Stores', type: PartyType.CLIENT }).data!;
+
+    // 15 days ago: partial payment -> balance ₹4,000.00 (MUST trigger alert)
+    ledger.addClientOrder({
+      date: shiftDays(15),
+      clientId: cOverdue.id,
+      productType: ProductType.RASI,
+      bags: 4, // 100 kg * ₹60 = ₹6,000
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 200_000, // ₹2,000 paid -> ₹4,000 due
+    });
+
+    // 14 days ago: partial payment -> NOT passed 14 days yet (must NOT trigger alert)
+    ledger.addClientOrder({
+      date: shiftDays(14),
+      clientId: cDay14.id,
+      productType: ProductType.RASI,
+      bags: 2,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 100_000,
+    });
+
+    // 5 days ago: partial payment -> recent (must NOT trigger alert)
+    ledger.addClientOrder({
+      date: shiftDays(5),
+      clientId: cRecent.id,
+      productType: ProductType.RASI,
+      bags: 2,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 100_000,
+    });
+
+    const fixture = TestBed.createComponent(DashboardComponent);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+
+    const alertBox = el.querySelector('[data-overdue-collection-alerts]');
+    expect(alertBox).not.toBeNull();
+    expect(alertBox!.textContent).toContain('Overdue Traders');
+    expect(alertBox!.textContent).toContain('Collection Pending');
+    expect(alertBox!.textContent).toContain('₹4,000.00');
+    expect(alertBox!.textContent).not.toContain('Day14 Mart');
+    expect(alertBox!.textContent).not.toContain('Recent Stores');
+
+    // Clicking overdue client row opens Collection for that exact client
+    const overdueBtn = el.querySelector(
+      `button[data-overdue-client="${cOverdue.id}"]`,
+    ) as HTMLButtonElement;
+    expect(overdueBtn).not.toBeNull();
+    overdueBtn.click();
+    expect(ledger.activeTab()).toBe('collection');
+    expect(ledger.pendingCollectionClientId()).toBe(cOverdue.id);
   });
 
   it('renders separate bags & rate inputs for all product types, validates per-product stock/rates, and submits multi-product orders', async () => {

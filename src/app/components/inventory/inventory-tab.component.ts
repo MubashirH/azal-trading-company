@@ -452,7 +452,7 @@ interface EditInventoryLinePreview {
         class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
       >
         <div
-          class="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
+          class="max-h-[90dvh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
         >
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div class="flex items-center gap-2">
@@ -479,12 +479,12 @@ interface EditInventoryLinePreview {
 
           <form [formGroup]="editForm" (ngSubmit)="submitEdit()" class="mt-4 space-y-4">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
+              <div class="min-w-0">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Purchase Date</label>
                 <input
                   type="date"
                   formControlName="date"
-                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                  class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
                 />
               </div>
 
@@ -718,7 +718,7 @@ interface EditInventoryLinePreview {
         class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
       >
         <div
-          class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
+          class="max-h-[90dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
         >
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
@@ -782,12 +782,12 @@ interface EditInventoryLinePreview {
           @if (target.balanceDuePaise > 0) {
             <form [formGroup]="paymentForm" (ngSubmit)="submitPayment()" class="mt-4 space-y-3">
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
+                <div class="min-w-0">
                   <label class="mb-1 block text-xs font-medium text-slate-700">Payment Date</label>
                   <input
                     type="date"
                     formControlName="date"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>

@@ -59,7 +59,7 @@ interface NavItem {
     AnalyticsTabComponent,
   ],
   template: `
-    <div class="min-h-screen bg-slate-50 text-slate-900 md:flex">
+    <div class="min-h-screen w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 md:flex">
       <!-- Desktop Sidebar -->
       <aside
         class="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:border-r md:border-slate-200 md:bg-white"
@@ -234,10 +234,10 @@ interface NavItem {
       <div class="flex min-w-0 flex-1 flex-col">
         <!-- Sticky Top Utility Header -->
         <header
-          class="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6"
+          class="sticky top-0 z-30 flex h-16 max-w-full items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:gap-3 sm:px-6"
         >
           <!-- Mobile Brand / Desktop Active Section -->
-          <div class="flex min-w-0 items-center gap-2.5">
+          <div class="flex min-w-0 items-center gap-2">
             <div
               class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white md:hidden"
             >
@@ -254,8 +254,8 @@ interface NavItem {
             </div>
           </div>
 
-          <!-- Global Controls: Stock Pill, Month Filter, Reset Mock Data -->
-          <div class="flex items-center gap-2 sm:gap-3">
+          <!-- Global Controls: Stock Pill, Month Filter, Theme & Clear Data -->
+          <div class="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <div
               class="hidden items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-medium text-blue-900 lg:inline-flex"
             >
@@ -269,13 +269,13 @@ interface NavItem {
             <div class="relative flex items-center">
               <lucide-icon
                 [img]="CalendarIcon"
-                class="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-indigo-500"
+                class="pointer-events-none absolute left-2 h-3.5 w-3.5 text-indigo-500 sm:left-2.5"
               />
               <select
                 aria-label="Filter by month"
                 [ngModel]="ledger.selectedMonth()"
                 (ngModelChange)="ledger.setMonthFilter($event)"
-                class="rounded-lg border border-slate-200 bg-white py-1.5 pr-7 pl-8 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+                class="max-w-[116px] truncate rounded-lg border border-slate-200 bg-white py-1.5 pr-5 pl-7 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none sm:max-w-none sm:pr-7 sm:pl-8"
               >
                 <option value="ALL">All Months</option>
                 @for (month of ledger.availableMonths(); track month) {
@@ -291,7 +291,7 @@ interface NavItem {
               [attr.aria-label]="themeService.isDark() ? 'Switch to light theme' : 'Switch to dark theme'"
               [attr.aria-pressed]="themeService.isDark()"
               [title]="themeService.isDark() ? 'Switch to light theme' : 'Switch to dark theme'"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-[0.98]"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-[0.98] sm:px-2.5"
             >
               @if (themeService.isDark()) {
                 <lucide-icon [img]="SunIcon" class="h-3.5 w-3.5 text-amber-500" />
@@ -308,7 +308,7 @@ interface NavItem {
               (click)="openClearConfirm()"
               title="Clear all saved ledger data"
               aria-label="Clear all ledger data"
-              class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-xs font-medium text-amber-800 shadow-2xs transition hover:bg-amber-100/80 active:scale-[0.98]"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2 py-1.5 text-xs font-medium text-amber-800 shadow-2xs transition hover:bg-amber-100/80 active:scale-[0.98] sm:px-2.5"
             >
               <lucide-icon [img]="RotateCcwIcon" class="h-3.5 w-3.5 text-amber-600" />
               <span class="hidden sm:inline">Clear Data</span>
@@ -317,7 +317,7 @@ interface NavItem {
         </header>
 
         <!-- Content Area -->
-        <main class="flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 md:pb-8">
+        <main class="min-w-0 flex-1 px-3 py-4 pb-24 sm:px-6 sm:py-6 md:pb-8">
           <div class="mx-auto max-w-7xl">
             @switch (ledger.activeTab()) {
               @case ('dashboard') {

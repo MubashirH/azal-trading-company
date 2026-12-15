@@ -255,6 +255,23 @@ export function formatDateShort(dateStr: string | null | undefined): string {
 }
 
 /**
+ * Returns whole calendar days elapsed from startDate (YYYY-MM-DD) to endDate (YYYY-MM-DD).
+ */
+export function daysBetweenIsoDates(startDate: string, endDate: string): number {
+  const parseUtc = (iso: string): number | null => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  };
+  const startMs = parseUtc(startDate);
+  const endMs = parseUtc(endDate);
+  if (startMs === null || endMs === null) {
+    return 0;
+  }
+  return Math.floor((endMs - startMs) / 86_400_000);
+}
+
+/**
  * Returns today's local date in YYYY-MM-DD format.
  */
 export function getTodayIsoDate(): string {

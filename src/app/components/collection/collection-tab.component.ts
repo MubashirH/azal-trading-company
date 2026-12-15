@@ -252,10 +252,10 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                   >
                     Client
                   </th>
-                  <th class="px-4 py-3 text-right whitespace-nowrap">Orders / Bags</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Bags</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Total Billed</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Collected</th>
-                  <th class="px-4 py-3 text-right whitespace-nowrap">Remaining Balance</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Balance</th>
                   <th class="px-4 py-3 whitespace-nowrap">Status</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
@@ -421,7 +421,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
         class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
       >
         <div
-          class="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
+          class="max-h-[90dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6"
         >
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div class="flex items-center gap-2.5">
@@ -507,12 +507,12 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
               </div>
 
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
+                <div class="min-w-0">
                   <label class="mb-1 block text-xs font-medium text-slate-700">Collection Date</label>
                   <input
                     type="date"
                     formControlName="date"
-                    class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   />
                 </div>
                 <div>

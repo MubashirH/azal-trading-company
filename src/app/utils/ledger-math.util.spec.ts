@@ -6,6 +6,7 @@ import {
   calculateNetSourcePayablePaise,
   calculateSettlementAmounts,
   calculateWastageDeductionPaise,
+  daysBetweenIsoDates,
   formatDateShort,
   formatInr,
   formatKg,
@@ -59,11 +60,15 @@ describe('ledger-math.util', () => {
     expect(calculateNetSourcePayablePaise(14950000, 11300000, 131425)).toBe(3518575);
   });
 
-  it('formats ISO YYYY-MM-DD dates as dd Mmm, yy', () => {
+  it('formats ISO YYYY-MM-DD dates as dd Mmm, yy and calculates elapsed days', () => {
     expect(formatDateShort('2026-09-12')).toBe('12 Sep, 26');
     expect(formatDateShort('2026-12-09')).toBe('09 Dec, 26');
     expect(formatDateShort('2026-01-05')).toBe('05 Jan, 26');
     expect(formatDateShort('2026-10-22')).toBe('22 Oct, 26');
     expect(formatDateShort('')).toBe('');
+
+    expect(daysBetweenIsoDates('2026-12-01', '2026-12-15')).toBe(14);
+    expect(daysBetweenIsoDates('2026-11-30', '2026-12-15')).toBe(15);
+    expect(daysBetweenIsoDates('2026-12-15', '2026-12-15')).toBe(0);
   });
 });

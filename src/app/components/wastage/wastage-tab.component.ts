@@ -100,7 +100,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           appKeepFocusedVisible
           class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4"
         >
-          <section class="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
+          <section class="max-h-[90dvh] w-full max-w-3xl overflow-x-hidden overflow-y-auto rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
             <div class="mb-4 flex items-start justify-between border-b border-slate-100 pb-3">
               <div class="flex items-center gap-2">
                 <lucide-icon [img]="RecycleIcon" class="h-4 w-4 text-rose-600" />
@@ -118,25 +118,25 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
             <form [formGroup]="wastageForm" (ngSubmit)="submitWastage()" class="space-y-4">
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <!-- Date -->
-            <div>
+            <div class="min-w-0">
               <label class="mb-1 block text-xs font-medium text-slate-700">Return Date</label>
               <input
                 type="date"
                 formControlName="date"
                 (change)="syncMonthFromDate()"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               />
             </div>
 
             <!-- Month Key -->
-            <div>
+            <div class="min-w-0">
               <label class="mb-1 block text-xs font-medium text-slate-700">
                 Ledger Month (YYYY-MM)
               </label>
               <input
                 type="month"
                 formControlName="monthKey"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               />
             </div>
 
@@ -589,12 +589,12 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                   class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold tabular-nums focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div>
+              <div class="min-w-0">
                 <label class="mb-1 block text-xs font-medium text-slate-700">Settled Date</label>
                 <input
                   type="date"
                   formControlName="settledDate"
-                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  class="w-full min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
             </div>

@@ -2,8 +2,10 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
+  AlertTriangle,
   ArrowRight,
-  Boxes,
+  Bell,
+  Clock,
   HandCoins,
   LucideAngularModule,
   Package,
@@ -17,6 +19,7 @@ import { ClientOrder, ProductType } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
+  daysBetweenIsoDates,
   formatDateShort,
   formatInr,
   formatMonthKey,
@@ -28,6 +31,15 @@ import { CreateOrderModalComponent } from '../orders/create-order-modal.componen
 import { ExpensesDockComponent } from './expenses-dock.component';
 
 type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
+
+export interface OverdueCollectionAlert {
+  clientId: string;
+  clientName: string;
+  overdueOrderCount: number;
+  overdueBalancePaise: number;
+  oldestOrderDate: string;
+  daysOverdue: number;
+}
 
 @Component({
   selector: 'app-dashboard',
@@ -79,7 +91,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           tabindex="0"
           (click)="ledger.setTab('inventory')"
           (keydown.enter)="ledger.setTab('inventory')"
-          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-blue-300 hover:shadow-sm sm:p-5"
+          class="min-w-0 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-2xs transition hover:border-blue-300 hover:shadow-sm sm:p-5"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
@@ -112,14 +124,14 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           tabindex="0"
           (click)="openOrdersFromKpi()"
           (keydown.enter)="openOrdersFromKpi()"
-          class="cursor-pointer rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
+          class="min-w-0 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-2xs transition hover:border-indigo-300 hover:shadow-sm sm:p-5"
         >
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex min-w-0 items-center gap-1.5">
               <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 sm:h-7 sm:w-7">
                 <lucide-icon [img]="ShoppingCartIcon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
-              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+              <p class="truncate text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
                 Orders
               </p>
             </div>
@@ -129,7 +141,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               (ngModelChange)="ordersScope.set($event)"
               (click)="$event.stopPropagation()"
               (keydown.enter)="$event.stopPropagation()"
-              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              class="min-w-0 max-w-full shrink rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
               <option value="TODAY">Today</option>
               <option value="MONTH">This Month</option>
@@ -156,13 +168,13 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
         </div>
 
         <!-- KPI 3: Sales (Today / Current Month / Total) -->
-        <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="flex items-center gap-1.5">
+        <div class="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-2xs sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex min-w-0 items-center gap-1.5">
               <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 sm:h-7 sm:w-7">
                 <lucide-icon [img]="TrendingUpIcon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
-              <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
+              <p class="truncate text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
                 Sales
               </p>
             </div>
@@ -170,7 +182,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               aria-label="Sales KPI scope"
               [ngModel]="salesScope()"
               (ngModelChange)="salesScope.set($event)"
-              class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              class="min-w-0 max-w-full shrink rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
               <option value="TODAY">Today</option>
               <option value="MONTH">This Month</option>
@@ -186,7 +198,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
           <div
             class="mt-3 flex items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
           >
-            <span class="text-slate-500">Paid:</span>
+            <span class="text-slate-500">Collected:</span>
             <span class="font-semibold text-emerald-700">
               {{ formatCurrency(scopedSalesSummary().paidPaise, false) }}
             </span>
@@ -194,7 +206,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
         </div>
 
         <!-- KPI 4: Net Source Payable -->
-        <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-5">
+        <div class="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-3 shadow-2xs sm:p-5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="text-[11px] font-medium tracking-wide text-slate-500 uppercase sm:text-xs">
@@ -203,9 +215,9 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               <p class="mt-1.5 text-xl font-bold text-slate-900 tabular-nums sm:mt-2 sm:text-2xl">
                 {{ formatCurrency(ledger.netSourcePayablePaise(), false) }}
               </p>
-              <p class="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs">
+              <!-- <p class="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs">
                 {{ ledger.sourceParty()?.name ?? 'Single Source' }}
-              </p>
+              </p> -->
             </div>
             <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 sm:h-10 sm:w-10">
               <lucide-icon [img]="WalletIcon" class="h-4 w-4 sm:h-5 sm:w-5" />
@@ -215,7 +227,7 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
             class="mt-3 flex flex-wrap items-center justify-between gap-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
           >
             <span>Paid: {{ formatCurrency(ledger.directSourcePaymentsPaise(), false) }}</span>
-            <span class="font-medium text-emerald-700">
+            <span class="font-medium text-emerald-700">Wastage Deducted:
               -{{ formatCurrency(ledger.totalWastageDeductionsPaise(), false) }}
             </span>
           </div>
@@ -304,26 +316,133 @@ type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
               </div>
             </button>
 
-            <!-- 3. Current Stock (navigates to Inventory) -->
+            <!-- 3. Collection (navigates to Collection) -->
             <button
               type="button"
-              (click)="ledger.setTab('inventory')"
-              class="flex items-start gap-3 rounded-lg border border-blue-200 bg-blue-50/40 p-3.5 text-left transition hover:bg-blue-50"
+              (click)="openCollections()"
+              class="flex items-start gap-3 rounded-lg border p-3.5 text-left transition"
+              [ngClass]="
+                overduePendingCollections().length > 0
+                  ? 'border-rose-200 bg-rose-50/60 hover:bg-rose-100'
+                  : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'
+              "
             >
-              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700">
-                <lucide-icon [img]="BoxesIcon" class="h-4 w-4" />
+              <span
+                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                [ngClass]="
+                  overduePendingCollections().length > 0
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-amber-100 text-amber-700'
+                "
+              >
+                <lucide-icon
+                  [img]="overduePendingCollections().length > 0 ? BellIcon : ClockIcon"
+                  class="h-4 w-4"
+                />
               </span>
               <div class="min-w-0 flex-1">
-                <p class="text-xs font-semibold text-slate-900">Current Stock</p>
-                <p class="mt-1 text-base font-bold text-slate-900 tabular-nums">
-                  {{ ledger.stockOnHandBags() }} bags
+                <div class="flex items-center justify-between gap-1.5">
+                  <p class="text-xs font-semibold text-slate-900">Collection</p>
+                  @if (overduePendingCollections().length > 0) {
+                    <span
+                      class="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 tabular-nums"
+                    >
+                      {{ overduePendingCollections().length }} overdue
+                    </span>
+                  }
+                </div>
+                <p
+                  class="mt-1 text-base font-bold tabular-nums"
+                  [ngClass]="
+                    overduePendingCollections().length > 0
+                      ? 'text-rose-700'
+                      : totalOrderReceivablesPaise() > 0
+                        ? 'text-amber-800'
+                        : 'text-emerald-700'
+                  "
+                >
+                  {{ formatCurrency(totalOrderReceivablesPaise(), false) }}
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
-                  {{ ledger.stockOnHandKg() | number }} kg available
+                  @if (overduePendingCollections().length > 0) {
+                    {{ overduePendingCollections().length }} client(s) &gt;14d pending
+                  } @else if (pendingCollectionClientsCount() > 0) {
+                    {{ pendingCollectionClientsCount() }} client(s) pending
+                  } @else {
+                    All collections settled
+                  }
                 </p>
               </div>
             </button>
           </div>
+
+          <!-- Overdue Collection Pending Notification (>14 days / 15+ days since partial order) -->
+          @if (overduePendingCollections().length > 0) {
+            <div
+              data-overdue-collection-alerts
+              class="mt-4 rounded-xl border border-rose-200 bg-rose-50/60 p-3.5"
+              role="alert"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-100 text-rose-700">
+                    <lucide-icon [img]="AlertTriangleIcon" class="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p class="text-xs font-semibold text-rose-800">
+                      Collection Pending (&gt;14 Days Overdue)
+                    </p>
+                    <p class="text-[11px] text-slate-600">
+                      Clients with partial payments unpaid after 14 days from order date
+                    </p>
+                  </div>
+                </div>
+                <span class="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700 tabular-nums">
+                  {{ formatCurrency(overdueTotalBalancePaise()) }}
+                </span>
+              </div>
+
+              <div class="space-y-2">
+                @for (alert of overduePendingCollections(); track alert.clientId) {
+                  <button
+                    type="button"
+                    (click)="openClientCollection(alert.clientId)"
+                    [attr.data-overdue-client]="alert.clientId"
+                    class="flex w-full items-center justify-between gap-3 rounded-lg border border-rose-200 bg-white px-3 py-2.5 text-left transition hover:bg-slate-50"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <p class="truncate text-xs font-semibold text-slate-900 sm:text-sm">
+                          {{ alert.clientName }}
+                        </p>
+                        <span
+                          class="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-600/20"
+                        >
+                          Collection Pending
+                        </span>
+                      </div>
+                      <p class="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                        Order {{ formatDate(alert.oldestOrderDate) }} • {{ alert.daysOverdue }} days ago
+                        @if (alert.overdueOrderCount > 1) {
+                          • {{ alert.overdueOrderCount }} orders
+                        }
+                      </p>
+                    </div>
+
+                    <div class="flex shrink-0 items-center gap-2">
+                      <div class="text-right tabular-nums">
+                        <p class="text-xs font-bold text-rose-700 sm:text-sm">
+                          {{ formatCurrency(alert.overdueBalancePaise) }}
+                        </p>
+                        <p class="text-[10px] text-slate-500">Balance due</p>
+                      </div>
+                      <lucide-icon [img]="ArrowRightIcon" class="h-4 w-4 text-rose-500" />
+                    </div>
+                  </button>
+                }
+              </div>
+            </div>
+          }
         </div>
 
         <!-- Source Payable Formula Card -->
@@ -373,13 +492,15 @@ export class DashboardComponent {
 
   readonly PackageIcon = Package;
   readonly PackagePlusIcon = PackagePlus;
-  readonly BoxesIcon = Boxes;
   readonly WalletIcon = Wallet;
   readonly HandCoinsIcon = HandCoins;
   readonly ShoppingCartIcon = ShoppingCart;
   readonly TrendingUpIcon = TrendingUp;
   readonly TrendingDownIcon = TrendingDown;
   readonly ArrowRightIcon = ArrowRight;
+  readonly BellIcon = Bell;
+  readonly AlertTriangleIcon = AlertTriangle;
+  readonly ClockIcon = Clock;
 
   readonly getProductStyle = productStyle;
 
@@ -391,6 +512,69 @@ export class DashboardComponent {
 
   readonly totalOrderReceivablesPaise = computed(() =>
     this.ledger.clientOrders().reduce((sum, o) => sum + o.balanceDuePaise, 0),
+  );
+
+  readonly pendingCollectionClientsCount = computed(() => {
+    const clientIds = new Set<string>();
+    for (const order of this.ledger.clientOrders()) {
+      if (order.balanceDuePaise > 0) {
+        clientIds.add(order.clientId);
+      }
+    }
+    return clientIds.size;
+  });
+
+  readonly overduePendingCollections = computed<OverdueCollectionAlert[]>(() => {
+    const today = this.todayDate;
+    const byClient = new Map<
+      string,
+      { overdueOrderCount: number; overdueBalancePaise: number; oldestOrderDate: string; maxDays: number }
+    >();
+
+    for (const order of this.ledger.clientOrders()) {
+      if (order.balanceDuePaise <= 0) continue;
+      const daysElapsed = daysBetweenIsoDates(order.date, today);
+      if (daysElapsed <= 14) continue;
+
+      const existing = byClient.get(order.clientId);
+      if (!existing) {
+        byClient.set(order.clientId, {
+          overdueOrderCount: 1,
+          overdueBalancePaise: order.balanceDuePaise,
+          oldestOrderDate: order.date,
+          maxDays: daysElapsed,
+        });
+      } else {
+        existing.overdueOrderCount += 1;
+        existing.overdueBalancePaise += order.balanceDuePaise;
+        if (order.date < existing.oldestOrderDate) {
+          existing.oldestOrderDate = order.date;
+        }
+        if (daysElapsed > existing.maxDays) {
+          existing.maxDays = daysElapsed;
+        }
+      }
+    }
+
+    const alerts: OverdueCollectionAlert[] = [];
+    for (const [clientId, info] of byClient.entries()) {
+      alerts.push({
+        clientId,
+        clientName: this.ledger.getPartyName(clientId),
+        overdueOrderCount: info.overdueOrderCount,
+        overdueBalancePaise: info.overdueBalancePaise,
+        oldestOrderDate: info.oldestOrderDate,
+        daysOverdue: info.maxDays,
+      });
+    }
+
+    return alerts.sort(
+      (a, b) => b.daysOverdue - a.daysOverdue || b.overdueBalancePaise - a.overdueBalancePaise,
+    );
+  });
+
+  readonly overdueTotalBalancePaise = computed(() =>
+    this.overduePendingCollections().reduce((sum, a) => sum + a.overdueBalancePaise, 0),
   );
 
   readonly scopedOrdersSummary = computed(() => {
@@ -475,6 +659,16 @@ export class DashboardComponent {
     this.ledger.setOrderProductFilter('ALL');
     this.ledger.setOrderDateFilter('');
     this.ledger.setTab('collection');
+  }
+
+  openCollections(): void {
+    this.ledger.setOrderProductFilter('ALL');
+    this.ledger.setOrderDateFilter('');
+    this.ledger.setTab('collection');
+  }
+
+  openClientCollection(clientId: string): void {
+    this.ledger.openCollectionForClient(clientId);
   }
 
   scopeLabel(scope: KpiScope): string {

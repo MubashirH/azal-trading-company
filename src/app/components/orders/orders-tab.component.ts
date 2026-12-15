@@ -113,13 +113,13 @@ export type EditOrderBagLineForm = FormGroup<{
 
           <!-- Table Filters -->
           <div class="flex flex-wrap items-center gap-2">
-            <div class="flex items-center gap-1">
+            <div class="flex min-w-0 items-center gap-1">
               <input
                 type="date"
                 aria-label="Filter orders by date"
                 [ngModel]="ledger.orderDateFilter()"
                 (ngModelChange)="ledger.setOrderDateFilter($event || '')"
-                class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                class="!w-[144px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 sm:!w-auto"
               />
               @if (ledger.orderDateFilter()) {
                 <button
