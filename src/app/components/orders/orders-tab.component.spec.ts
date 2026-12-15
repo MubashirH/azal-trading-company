@@ -311,13 +311,16 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     ledger.closeAddInventoryModal();
     fixture.detectChanges();
 
-    // Action & Status starts with product-type ordered bag counts, followed by 3 action cards
+    // Action & Status starts with product-type remaining stock tiles (not total/ordered stock), followed by 3 action cards
     const productButtons = Array.from(
-      el.querySelectorAll('.sm\\:grid-cols-4 button') as NodeListOf<HTMLButtonElement>,
+      el.querySelectorAll('[data-product-stock-tile]') as NodeListOf<HTMLButtonElement>,
     );
     expect(productButtons.length).toBe(PRODUCT_TYPES.length);
     expect(productButtons[0]?.textContent).toContain('Rasi');
-    expect(productButtons[0]?.textContent).toContain('38');
+    expect(productButtons[0]?.textContent).toContain('17');
+    expect(productButtons[0]?.textContent).toContain('425 kg remaining');
+    expect(productButtons[0]?.textContent).not.toContain('38');
+    expect(productButtons[0]?.textContent).not.toContain('55');
 
     const actionCards = Array.from(
       el.querySelectorAll('[data-action-card]') as NodeListOf<HTMLElement>,
@@ -412,7 +415,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(savedParty!.location).toBe('Old Tarak Pete (OT Pete)');
   });
 
-  it('shows Dashboard Collection Pending notification only for clients with partial orders older than 14 days', async () => {
+  it('shows Dashboard Collection client list only for clients pending >14 days (name + order date + balance) and enables vertical scroll when >3 clients', async () => {
     await TestBed.configureTestingModule({
       imports: [DashboardComponent],
     }).compileComponents();
@@ -425,9 +428,9 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       return dt.toISOString().slice(0, 10);
     };
 
-    // Add stock + 3 clients: 15 days ago (overdue), 14 days ago (not yet >14), 5 days ago (recent)
+    // Add stock + clients: 15d overdue, 14d (not >14), 5d recent, and settled
     ledger.addInventoryEntry({
-      date: shiftDays(20),
+      date: shiftDays(25),
       sourceId: 'src-1',
       productType: ProductType.RASI,
       bags: 30,
@@ -435,14 +438,15 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       paymentMode: PaymentMode.PARTIAL_PAYMENT,
       paidAmountPaise: 0,
     });
-    const cOverdue = ledger.saveParty({ name: 'Overdue Traders', type: PartyType.CLIENT }).data!;
+    const cOverdue1 = ledger.saveParty({ name: 'Overdue Traders', type: PartyType.CLIENT }).data!;
     const cDay14 = ledger.saveParty({ name: 'Day14 Mart', type: PartyType.CLIENT }).data!;
     const cRecent = ledger.saveParty({ name: 'Recent Stores', type: PartyType.CLIENT }).data!;
+    const cSettled = ledger.saveParty({ name: 'Settled Mart', type: PartyType.CLIENT }).data!;
 
-    // 15 days ago: partial payment -> balance ₹4,000.00 (MUST trigger alert)
+    // 15 days ago: partial payment -> balance ₹4,000.00 (MUST show)
     ledger.addClientOrder({
       date: shiftDays(15),
-      clientId: cOverdue.id,
+      clientId: cOverdue1.id,
       productType: ProductType.RASI,
       bags: 4, // 100 kg * ₹60 = ₹6,000
       ratePerKgPaise: 6000,
@@ -450,7 +454,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       paidAmountPaise: 200_000, // ₹2,000 paid -> ₹4,000 due
     });
 
-    // 14 days ago: partial payment -> NOT passed 14 days yet (must NOT trigger alert)
+    // 14 days ago: partial payment -> NOT >14 days (must NOT show)
     ledger.addClientOrder({
       date: shiftDays(14),
       clientId: cDay14.id,
@@ -461,7 +465,7 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       paidAmountPaise: 100_000,
     });
 
-    // 5 days ago: partial payment -> recent (must NOT trigger alert)
+    // 5 days ago: partial payment -> recent (must NOT show)
     ledger.addClientOrder({
       date: shiftDays(5),
       clientId: cRecent.id,
@@ -472,25 +476,37 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       paidAmountPaise: 100_000,
     });
 
+    // 20 days ago: full payment -> settled (must NOT show)
+    ledger.addClientOrder({
+      date: shiftDays(20),
+      clientId: cSettled.id,
+      productType: ProductType.RASI,
+      bags: 1,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.FULL_PAYMENT,
+      paidAmountPaise: 150_000,
+    });
+
     const fixture = TestBed.createComponent(DashboardComponent);
     fixture.detectChanges();
     const el: HTMLElement = fixture.nativeElement;
 
-    const alertList = el.querySelector('[data-overdue-collection-alerts]') as HTMLElement;
-    expect(alertList).not.toBeNull();
+    const collectionList = el.querySelector('[data-dashboard-collection-list]') as HTMLElement;
+    expect(collectionList).not.toBeNull();
     // Minimal non-tabular layout (no <table>)
-    expect(alertList.querySelector('table')).toBeNull();
+    expect(collectionList.querySelector('table')).toBeNull();
     expect(el.querySelector('[data-action-card="collection"]')?.textContent).toContain(
       'Collection Pending',
     );
-    expect(alertList.textContent).toContain('Overdue Traders');
-    expect(alertList.textContent).toContain('₹4,000.00');
-    expect(alertList.textContent).not.toContain('Day14 Mart');
-    expect(alertList.textContent).not.toContain('Recent Stores');
-    // Only 1 client -> no vertical scroll class yet
-    expect(alertList.className).not.toContain('overflow-y-auto');
+    expect(collectionList.querySelectorAll('[data-collection-client]').length).toBe(1);
+    expect(collectionList.textContent).toContain('Overdue Traders');
+    expect(collectionList.textContent).toContain('₹4,000.00');
+    expect(collectionList.textContent).not.toContain('Day14 Mart');
+    expect(collectionList.textContent).not.toContain('Recent Stores');
+    expect(collectionList.textContent).not.toContain('Settled Mart');
+    expect(collectionList.className).not.toContain('overflow-y-auto');
 
-    // Add 2 more overdue clients (total 3 > 2) -> enables vertical scroll
+    // Add 2 more >14d overdue clients (total 3 -> still fits 3-client height without scroll)
     const cOverdue2 = ledger.saveParty({ name: 'Second Overdue', type: PartyType.CLIENT }).data!;
     const cOverdue3 = ledger.saveParty({ name: 'Third Overdue', type: PartyType.CLIENT }).data!;
     ledger.addClientOrder({
@@ -513,17 +529,34 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     });
     fixture.detectChanges();
 
-    expect(alertList.querySelectorAll('[data-overdue-client]').length).toBe(3);
-    expect(alertList.className).toContain('overflow-y-auto');
+    expect(collectionList.querySelectorAll('[data-collection-client]').length).toBe(3);
+    expect(collectionList.className).not.toContain('overflow-y-auto');
 
-    // Clicking overdue client row opens Collection for that exact client
-    const overdueBtn = el.querySelector(
-      `button[data-overdue-client="${cOverdue.id}"]`,
+    // Add a 4th >14d overdue client (total 4 > 3 -> enables vertical scroll capped at 3-client height)
+    const cOverdue4 = ledger.saveParty({ name: 'Fourth Overdue', type: PartyType.CLIENT }).data!;
+    ledger.addClientOrder({
+      date: shiftDays(21),
+      clientId: cOverdue4.id,
+      productType: ProductType.RASI,
+      bags: 2,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 50_000,
+    });
+    fixture.detectChanges();
+
+    expect(collectionList.querySelectorAll('[data-collection-client]').length).toBe(4);
+    expect(collectionList.className).toContain('max-h-[150px]');
+    expect(collectionList.className).toContain('overflow-y-auto');
+
+    // Clicking a client row opens Collection for that exact client
+    const clientBtn = el.querySelector(
+      `button[data-collection-client="${cOverdue1.id}"]`,
     ) as HTMLButtonElement;
-    expect(overdueBtn).not.toBeNull();
-    overdueBtn.click();
+    expect(clientBtn).not.toBeNull();
+    clientBtn.click();
     expect(ledger.activeTab()).toBe('collection');
-    expect(ledger.pendingCollectionClientId()).toBe(cOverdue.id);
+    expect(ledger.pendingCollectionClientId()).toBe(cOverdue1.id);
   });
 
   it('renders separate bags & rate inputs for all product types, validates per-product stock/rates, and submits multi-product orders', async () => {
@@ -556,15 +589,28 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
     expect(productRows[2].textContent).toContain('₹48.00/kg'); // Medium latest purchase rate
     expect(productRows[3].textContent).toContain('₹50.00/kg'); // Best Rasi latest purchase rate
     expect(productRows[0].textContent).not.toContain('in stock');
+    // Balance bags displayed beside each product
+    expect(productRows[0].querySelector('[data-balance-bags]')?.textContent).toContain(
+      `Bal: ${initialRasiStock} bags`,
+    );
+    expect(productRows[2].querySelector('[data-balance-bags]')?.textContent).toContain(
+      `Bal: ${initialMediumStock} bags`,
+    );
+    expect(productRows[3].querySelector('[data-balance-bags]')?.textContent).toContain(
+      `Bal: ${initialBestRasiStock} bags`,
+    );
 
     // Initially invalid until at least 1 product has bags entered
     expect(comp.orderForm.invalid).toBe(true);
     expect(comp.orderForm.hasError('noProductsSelected')).toBe(true);
 
-    // Entering bags without a rate triggers missingRate validation
+    // Entering bags without a rate triggers missingRate validation and updates balance bags live
     const rasiRow = comp.getProductLineControl(ProductType.RASI);
     rasiRow.controls.bags.setValue(2);
     fixture.detectChanges();
+    expect(productRows[0].querySelector('[data-balance-bags]')?.textContent).toContain(
+      `Bal: ${initialRasiStock - 2} bags`,
+    );
     expect(comp.orderForm.hasError('invalidRate')).toBe(true);
     expect(el.textContent).toContain('Enter rate (₹/kg) for Rasi.');
 

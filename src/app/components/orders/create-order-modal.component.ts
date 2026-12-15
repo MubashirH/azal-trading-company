@@ -50,6 +50,7 @@ interface ProductLinePreview {
   purchaseRatePaise: number | null;
   totalPaise: number;
   stockBags: number;
+  remainingBags: number;
   isActive: boolean;
   invalidBags: boolean;
   exceedsStock: boolean;
@@ -248,7 +249,27 @@ interface ProductLinePreview {
                           <lucide-icon [img]="style.icon" class="h-3.5 w-3.5" />
                         </div>
                         <div class="min-w-0">
-                          <p class="truncate text-xs font-semibold text-slate-900">{{ pt }}</p>
+                          <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <p class="truncate text-xs font-semibold text-slate-900">{{ pt }}</p>
+                            <span
+                              data-balance-bags
+                              class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+                              [ngClass]="
+                                preview.remainingBags < 0
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : preview.remainingBags === 0
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-700'
+                              "
+                            >
+                              Bal: {{ preview.remainingBags }}
+                              {{
+                                preview.remainingBags === 1 || preview.remainingBags === -1
+                                  ? 'bag'
+                                  : 'bags'
+                              }}
+                            </span>
+                          </div>
                           <p class="text-[11px] text-slate-500 tabular-nums">
                             @if (preview.purchaseRatePaise !== null) {
                               Buy:
@@ -576,6 +597,7 @@ export class CreateOrderModalComponent {
         purchaseRatePaise,
         totalPaise,
         stockBags,
+        remainingBags: stockBags - bags,
         isActive,
         invalidBags,
         exceedsStock,

@@ -32,13 +32,14 @@ import { ExpensesDockComponent } from './expenses-dock.component';
 
 type KpiScope = 'TODAY' | 'MONTH' | 'TOTAL';
 
-export interface OverdueCollectionAlert {
+export interface PendingCollectionItem {
   clientId: string;
   clientName: string;
-  overdueOrderCount: number;
-  overdueBalancePaise: number;
+  orderCount: number;
+  balanceDuePaise: number;
   oldestOrderDate: string;
-  daysOverdue: number;
+  daysElapsed: number;
+  isOverdue: boolean;
 }
 
 @Component({
@@ -243,12 +244,13 @@ export interface OverdueCollectionAlert {
             <span class="text-xs text-slate-500 tabular-nums">{{ formatDate(todayDate) }}</span>
           </div>
 
-          <!-- Ordered Bags by Product Type (Beginning of Action & Status) -->
+          <!-- Remaining Stock by Product Type (Beginning of Action & Status) -->
           <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             @for (item of ledger.productOrderSummaries(); track item.productType) {
               <button
                 type="button"
-                (click)="openProductOrders(item.productType)"
+                data-product-stock-tile
+                (click)="ledger.setTab('inventory')"
                 class="rounded-lg border px-3 py-2.5 text-left transition"
                 [ngClass]="getProductStyle(item.productType).card"
               >
@@ -263,12 +265,14 @@ export interface OverdueCollectionAlert {
                     <lucide-icon [img]="getProductStyle(item.productType).icon" class="h-3.5 w-3.5" />
                   </span>
                 </div>
-                <p class="mt-1 text-sm font-bold text-slate-900 tabular-nums">
-                  {{ item.orderedBags }}
-                  <span class="text-xs font-medium text-slate-500">bags</span>
+                <p class="mt-1.5 text-base font-bold text-slate-900 tabular-nums">
+                  {{ item.stockBags }}
+                  <span class="text-xs font-medium text-slate-500">
+                    {{ item.stockBags === 1 ? 'bag' : 'bags' }}
+                  </span>
                 </p>
                 <p class="text-[11px] font-medium tabular-nums" [ngClass]="getProductStyle(item.productType).text">
-                  Stock: {{ item.stockBags }}b
+                  {{ bagsToKg(item.stockBags) | number }} kg remaining
                 </p>
               </button>
             }
@@ -318,7 +322,7 @@ export interface OverdueCollectionAlert {
               </div>
             </button>
 
-            <!-- 3. Collection (minimal client name + collection amount + order date, vertical scroll when >2) -->
+            <!-- 3. Collection (only clients >14 days overdue: client name + order date + balance, 3-client height + vertical scroll when >3) -->
             <div
               role="button"
               tabindex="0"
@@ -362,31 +366,31 @@ export interface OverdueCollectionAlert {
 
               @if (overduePendingCollections().length > 0) {
                 <div
-                  data-overdue-collection-alerts
+                  data-dashboard-collection-list
                   role="list"
                   class="mt-2.5 space-y-1.5"
                   [ngClass]="
-                    overduePendingCollections().length > 2 ? 'max-h-[96px] overflow-y-auto pr-1' : ''
+                    overduePendingCollections().length > 3 ? 'max-h-[150px] overflow-y-auto pr-1' : ''
                   "
                 >
-                  @for (alert of overduePendingCollections(); track alert.clientId) {
+                  @for (item of overduePendingCollections(); track item.clientId) {
                     <button
                       type="button"
                       role="listitem"
-                      (click)="$event.stopPropagation(); openClientCollection(alert.clientId)"
-                      [attr.data-overdue-client]="alert.clientId"
+                      (click)="$event.stopPropagation(); openClientCollection(item.clientId)"
+                      [attr.data-collection-client]="item.clientId"
                       class="flex w-full items-center justify-between gap-2 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-left transition hover:bg-slate-50"
                     >
                       <div class="min-w-0">
-                        <p class="truncate text-xs font-semibold text-slate-900">
-                          {{ alert.clientName }}
+                        <p class="truncate text-xs leading-4 font-semibold text-slate-900">
+                          {{ item.clientName }}
                         </p>
-                        <p class="text-[11px] text-slate-500 tabular-nums">
-                          {{ formatDate(alert.oldestOrderDate) }}
+                        <p class="text-[11px] leading-4 text-slate-500 tabular-nums">
+                          {{ formatDate(item.oldestOrderDate) }}
                         </p>
                       </div>
                       <span class="shrink-0 text-xs font-bold text-rose-700 tabular-nums">
-                        {{ formatCurrency(alert.overdueBalancePaise) }}
+                        {{ formatCurrency(item.balanceDuePaise) }}
                       </span>
                     </button>
                   }
@@ -400,7 +404,7 @@ export interface OverdueCollectionAlert {
                 </p>
                 <p class="mt-0.5 text-xs text-slate-600 tabular-nums">
                   @if (pendingCollectionClientsCount() > 0) {
-                    {{ pendingCollectionClientsCount() }} client(s) pending
+                    No overdue (&gt;14d) • {{ pendingCollectionClientsCount() }} pending
                   } @else {
                     All collections settled
                   }
@@ -468,6 +472,7 @@ export class DashboardComponent {
   readonly ClockIcon = Clock;
 
   readonly getProductStyle = productStyle;
+  readonly bagsToKg = bagsToKg;
 
   readonly todayDate = getTodayIsoDate();
   readonly currentMonthKey = this.todayDate.slice(0, 7);
@@ -489,11 +494,11 @@ export class DashboardComponent {
     return clientIds.size;
   });
 
-  readonly overduePendingCollections = computed<OverdueCollectionAlert[]>(() => {
+  readonly overduePendingCollections = computed<PendingCollectionItem[]>(() => {
     const today = this.todayDate;
     const byClient = new Map<
       string,
-      { overdueOrderCount: number; overdueBalancePaise: number; oldestOrderDate: string; maxDays: number }
+      { orderCount: number; balanceDuePaise: number; oldestOrderDate: string; maxDays: number }
     >();
 
     for (const order of this.ledger.clientOrders()) {
@@ -504,14 +509,14 @@ export class DashboardComponent {
       const existing = byClient.get(order.clientId);
       if (!existing) {
         byClient.set(order.clientId, {
-          overdueOrderCount: 1,
-          overdueBalancePaise: order.balanceDuePaise,
+          orderCount: 1,
+          balanceDuePaise: order.balanceDuePaise,
           oldestOrderDate: order.date,
           maxDays: daysElapsed,
         });
       } else {
-        existing.overdueOrderCount += 1;
-        existing.overdueBalancePaise += order.balanceDuePaise;
+        existing.orderCount += 1;
+        existing.balanceDuePaise += order.balanceDuePaise;
         if (order.date < existing.oldestOrderDate) {
           existing.oldestOrderDate = order.date;
         }
@@ -521,25 +526,26 @@ export class DashboardComponent {
       }
     }
 
-    const alerts: OverdueCollectionAlert[] = [];
+    const items: PendingCollectionItem[] = [];
     for (const [clientId, info] of byClient.entries()) {
-      alerts.push({
+      items.push({
         clientId,
         clientName: this.ledger.getPartyName(clientId),
-        overdueOrderCount: info.overdueOrderCount,
-        overdueBalancePaise: info.overdueBalancePaise,
+        orderCount: info.orderCount,
+        balanceDuePaise: info.balanceDuePaise,
         oldestOrderDate: info.oldestOrderDate,
-        daysOverdue: info.maxDays,
+        daysElapsed: info.maxDays,
+        isOverdue: true,
       });
     }
 
-    return alerts.sort(
-      (a, b) => b.daysOverdue - a.daysOverdue || b.overdueBalancePaise - a.overdueBalancePaise,
+    return items.sort(
+      (a, b) => b.daysElapsed - a.daysElapsed || b.balanceDuePaise - a.balanceDuePaise,
     );
   });
 
   readonly overdueTotalBalancePaise = computed(() =>
-    this.overduePendingCollections().reduce((sum, a) => sum + a.overdueBalancePaise, 0),
+    this.overduePendingCollections().reduce((sum, a) => sum + a.balanceDuePaise, 0),
   );
 
   readonly scopedOrdersSummary = computed(() => {
