@@ -1,11 +1,18 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PRODUCT_TYPES, ProductType } from '../../models/ledger.models';
-import { MockLedgerService } from '../../services/mock-ledger.service';
+import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { AppShellComponent } from '../shell/app-shell.component';
 import { AnalyticsTabComponent } from './analytics-tab.component';
 
 describe('AnalyticsTabComponent & Shell navigation replacement', () => {
+  beforeEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
   it('places Collection in primary nav and Analytics + Wastage under More Options in AppShellComponent', async () => {
     await TestBed.configureTestingModule({
       imports: [AppShellComponent],

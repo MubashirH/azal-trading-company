@@ -1,11 +1,18 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
-import { MockLedgerService } from '../../services/mock-ledger.service';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { OrdersTabComponent } from '../orders/orders-tab.component';
 import { AppShellComponent } from '../shell/app-shell.component';
 import { CollectionTabComponent } from './collection-tab.component';
 
 describe('CollectionTabComponent & moved collection workflow', () => {
+  beforeEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
   it('shows completed collections & remaining balances by client and records client collection updates', async () => {
     await TestBed.configureTestingModule({
       imports: [CollectionTabComponent],

@@ -18,6 +18,7 @@ import {
   RotateCcw,
   ShoppingCart,
   Sun,
+  Trash2,
   Wallet,
   X,
 } from 'lucide-angular';
@@ -304,8 +305,9 @@ interface NavItem {
             <!-- Clear Ledger Data -->
             <button
               type="button"
-              (click)="ledger.clearAllData()"
-              title="Clear all ledger data"
+              (click)="openClearConfirm()"
+              title="Clear all saved ledger data"
+              aria-label="Clear all ledger data"
               class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1.5 text-xs font-medium text-amber-800 shadow-2xs transition hover:bg-amber-100/80 active:scale-[0.98]"
             >
               <lucide-icon [img]="RotateCcwIcon" class="h-3.5 w-3.5 text-amber-600" />
@@ -456,6 +458,81 @@ interface NavItem {
         </button>
       </nav>
 
+      <!-- Clear All Data Confirmation Modal -->
+      @if (clearConfirmOpen()) {
+        <div
+          class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4"
+        >
+          <div class="w-full max-w-md rounded-t-2xl bg-white p-5 pb-7 shadow-xl sm:rounded-2xl sm:p-6">
+            <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-2.5">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                  <lucide-icon [img]="TrashIcon" class="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 class="text-base font-semibold text-slate-900">Clear All Saved Data?</h3>
+                  <p class="text-xs text-slate-500">
+                    This permanently clears all locally saved entries from this browser.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                (click)="closeClearConfirm()"
+                class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <lucide-icon [img]="XIcon" class="h-5 w-5" />
+              </button>
+            </div>
+
+            <dl class="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs tabular-nums">
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Clients</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.clients().length }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Stock Batches</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.inventoryEntries().length }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Orders</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.clientOrders().length }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Expenses</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.expenseEntries().length }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Wastage</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.wastageEntries().length }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-slate-500">Payments</dt>
+                <dd class="font-semibold text-slate-900">{{ ledger.paymentRecords().length }}</dd>
+              </div>
+            </dl>
+
+            <div class="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                (click)="closeClearConfirm()"
+                class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                (click)="confirmClearAllData()"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white transition hover:bg-rose-700"
+              >
+                <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                Clear Everything
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
       <!-- Toast Feedback Banner -->
       @if (ledger.toast(); as t) {
         <div
@@ -498,9 +575,11 @@ export class AppShellComponent {
   readonly ChevronDownIcon = ChevronDown;
   readonly CheckCircleIcon = CheckCircle2;
   readonly AlertTriangleIcon = AlertTriangle;
+  readonly TrashIcon = Trash2;
   readonly XIcon = X;
 
   readonly moreMenuOpen = signal<boolean>(false);
+  readonly clearConfirmOpen = signal<boolean>(false);
 
   readonly navItems: NavItem[] = [
     {
@@ -598,6 +677,19 @@ export class AppShellComponent {
 
   closeMoreMenu(): void {
     this.moreMenuOpen.set(false);
+  }
+
+  openClearConfirm(): void {
+    this.clearConfirmOpen.set(true);
+  }
+
+  closeClearConfirm(): void {
+    this.clearConfirmOpen.set(false);
+  }
+
+  confirmClearAllData(): void {
+    this.ledger.clearAllData();
+    this.clearConfirmOpen.set(false);
   }
 
   formatCurrency(paise: number): string {

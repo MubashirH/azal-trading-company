@@ -1,11 +1,18 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExpenseCategory } from '../../models/ledger.models';
-import { MockLedgerService } from '../../services/mock-ledger.service';
+import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { ExpensesDockComponent } from './expenses-dock.component';
 
 describe('ExpensesDockComponent', () => {
+  beforeEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
   it('starts collapsed by default, expands to save Petrol/Labour/Misc via + buttons, and updates Today & Total totals', async () => {
     await TestBed.configureTestingModule({
       imports: [ExpensesDockComponent],

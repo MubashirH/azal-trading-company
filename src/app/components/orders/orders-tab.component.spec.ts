@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PRODUCT_TYPES, PartyType, PaymentMode, ProductType } from '../../models/ledger.models';
-import { MockLedgerService } from '../../services/mock-ledger.service';
+import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
@@ -11,6 +11,13 @@ import { CreateOrderModalComponent } from './create-order-modal.component';
 import { OrdersTabComponent } from './orders-tab.component';
 
 describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
+  beforeEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
   it('hides forms by default across Inventory, Orders, and Wastage and opens them via header button', async () => {
     await TestBed.configureTestingModule({
       imports: [

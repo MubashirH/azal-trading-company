@@ -1,16 +1,21 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LEDGER_SEED_SNAPSHOT } from '../data/ledger-seed.data';
 import { ExpenseCategory, PartyType, PaymentMode, ProductType, WastageStatus } from '../models/ledger.models';
-import { MockLedgerService } from './mock-ledger.service';
+import { LEDGER_STORAGE_KEY, MockLedgerService } from './mock-ledger.service';
 
 describe('MockLedgerService', () => {
   let service: MockLedgerService;
 
   beforeEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
     service = new MockLedgerService();
   });
 
-  it('starts completely empty by default and supports end-to-end real-data entry and clearing', () => {
+  afterEach(() => {
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
+  });
+
+  it('starts completely empty by default, persists entered real data across reloads, and clears only on clearAllData', () => {
     expect(service.parties().length).toBe(0);
     expect(service.inventoryEntries().length).toBe(0);
     expect(service.clientOrders().length).toBe(0);
@@ -47,7 +52,7 @@ describe('MockLedgerService', () => {
     expect(ord.ok).toBe(true);
     expect(service.stockOnHandBags()).toBe(6);
 
-    // Add expense & clear all data back to empty
+    // Add expense
     expect(
       service.addExpenseEntry({
         date: '2026-12-14',
@@ -56,12 +61,31 @@ describe('MockLedgerService', () => {
       }).ok,
     ).toBe(true);
 
-    service.clearAllData(false);
-    expect(service.parties().length).toBe(0);
-    expect(service.inventoryEntries().length).toBe(0);
-    expect(service.clientOrders().length).toBe(0);
-    expect(service.expenseEntries().length).toBe(0);
-    expect(service.stockOnHandBags()).toBe(0);
+    // Simulate full browser page refresh by constructing a fresh MockLedgerService instance
+    const reloaded = new MockLedgerService();
+    expect(reloaded.parties().length).toBe(1);
+    expect(reloaded.parties()[0].name).toBe('Real Buyer Co');
+    expect(reloaded.inventoryEntries().length).toBe(1);
+    expect(reloaded.clientOrders().length).toBe(1);
+    expect(reloaded.paymentRecords().length).toBe(2);
+    expect(reloaded.expenseEntries().length).toBe(1);
+    expect(reloaded.stockOnHandBags()).toBe(6);
+    expect(reloaded.totalExpensesPaise()).toBe(50_000);
+
+    // Creating another entry after refresh generates a unique non-colliding ID
+    const secondClient = reloaded.saveParty({ name: 'Second Buyer', type: PartyType.CLIENT });
+    expect(secondClient.ok).toBe(true);
+    expect(secondClient.data!.id).not.toBe(clientRes.data!.id);
+
+    // Explicitly clearing removes all saved data from storage as well
+    reloaded.clearAllData(false);
+    expect(localStorage.getItem(LEDGER_STORAGE_KEY)).toBeNull();
+    const afterClear = new MockLedgerService();
+    expect(afterClear.parties().length).toBe(0);
+    expect(afterClear.inventoryEntries().length).toBe(0);
+    expect(afterClear.clientOrders().length).toBe(0);
+    expect(afterClear.expenseEntries().length).toBe(0);
+    expect(afterClear.stockOnHandBags()).toBe(0);
   });
 
   it('preserves full 3-month seed snapshot in ledger-seed.data.ts and loads it via resetMockData', () => {

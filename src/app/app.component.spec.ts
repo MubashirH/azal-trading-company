@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './app.component';
+import { LEDGER_STORAGE_KEY } from './services/mock-ledger.service';
 import { ThemeService } from './services/theme.service';
 
 describe('App', () => {
   beforeEach(async () => {
     localStorage.removeItem('mudabbir-theme');
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
     document.documentElement.classList.remove('dark');
     await TestBed.configureTestingModule({
       imports: [App],
@@ -14,6 +16,7 @@ describe('App', () => {
 
   afterEach(() => {
     localStorage.removeItem('mudabbir-theme');
+    localStorage.removeItem(LEDGER_STORAGE_KEY);
     document.documentElement.classList.remove('dark');
   });
 

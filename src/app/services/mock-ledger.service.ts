@@ -36,6 +36,19 @@ import {
   getTodayIsoDate,
 } from '../utils/ledger-math.util';
 
+export const LEDGER_STORAGE_KEY = 'mudabbir-ledger-state-v1';
+
+interface PersistedLedgerState {
+  version: 1;
+  idCounter: number;
+  parties: Party[];
+  inventoryEntries: InventoryEntry[];
+  clientOrders: ClientOrder[];
+  paymentRecords: PaymentRecord[];
+  wastageEntries: WastageEntry[];
+  expenseEntries: ExpenseEntry[];
+}
+
 export interface ActionResult<T = void> {
   ok: boolean;
   error?: string;
@@ -76,7 +89,7 @@ export class MockLedgerService {
   });
 
   constructor() {
-    this.clearAllData(false);
+    this.hydrateFromStorage();
   }
 
   // ---------- Party & Month Selectors ----------
@@ -761,6 +774,7 @@ export class MockLedgerService {
       this.paymentRecords.update((list) => [payment, ...list]);
     }
 
+    this.persistState();
     this.showToast(`Added ${bags} bags (${productType}) to inventory.`);
     return { ok: true, data: newEntry };
   }
@@ -874,6 +888,7 @@ export class MockLedgerService {
       createdEntries.length === 1
         ? `Added ${totalBags} bags (${createdEntries[0].productType}) to inventory.`
         : `Added ${createdEntries.length} product stock lines (${totalBags} bags • ${bagsToKg(totalBags)} kg).`;
+    this.persistState();
     this.showToast(summaryLabel);
     return { ok: true, data: createdEntries };
   }
@@ -923,6 +938,7 @@ export class MockLedgerService {
       createdAt: new Date().toISOString(),
     };
     this.paymentRecords.update((list) => [payment, ...list]);
+    this.persistState();
 
     this.showToast('Recorded follow-up payment to source.');
     return { ok: true };
@@ -998,6 +1014,7 @@ export class MockLedgerService {
     }
 
     this.paymentRecords.update((list) => [...newPayments, ...list]);
+    this.persistState();
     this.showToast('Recorded follow-up payment to source.');
     return { ok: true };
   }
@@ -1012,6 +1029,7 @@ export class MockLedgerService {
     this.paymentRecords.update((list) =>
       list.filter((p) => !(p.targetType === 'INVENTORY' && p.targetId === inventoryId)),
     );
+    this.persistState();
 
     this.showToast(
       `Deleted inventory batch (${entry.bags} bags • ${bagsToKg(entry.bags)} kg).`,
@@ -1032,6 +1050,7 @@ export class MockLedgerService {
     this.paymentRecords.update((list) =>
       list.filter((p) => !(p.targetType === 'INVENTORY' && idSet.has(p.targetId))),
     );
+    this.persistState();
 
     this.showToast(
       `Deleted inventory batch (${totalBags} ${totalBags === 1 ? 'bag' : 'bags'} • ${bagsToKg(totalBags)} kg).`,
@@ -1184,6 +1203,7 @@ export class MockLedgerService {
       return result;
     });
 
+    this.persistState();
     const totalBags = activeItems.reduce((sum, i) => sum + i.bags, 0);
     const paidAdjustNote =
       excessPaidPaise > 0 ? ' Paid amount adjusted to match revised total.' : '';
@@ -1281,6 +1301,7 @@ export class MockLedgerService {
       this.paymentRecords.update((list) => [payment, ...list]);
     }
 
+    this.persistState();
     this.showToast(`Created ${productType} order for ${bags} bags (${bagsToKg(bags)} kg).`);
     return { ok: true, data: newOrder };
   }
@@ -1412,6 +1433,7 @@ export class MockLedgerService {
       createdOrders.length === 1
         ? `Created ${createdOrders[0].productType} order for ${totalBags} bags (${bagsToKg(totalBags)} kg).`
         : `Created ${createdOrders.length} product order lines (${totalBags} bags • ${bagsToKg(totalBags)} kg).`;
+    this.persistState();
     this.showToast(summaryLabel);
     return { ok: true, data: createdOrders };
   }
@@ -1429,6 +1451,7 @@ export class MockLedgerService {
     this.wastageEntries.update((list) =>
       list.map((w) => (w.orderId === orderId ? { ...w, orderId: undefined } : w)),
     );
+    this.persistState();
 
     const clientName = this.getPartyName(order.clientId);
     this.showToast(
@@ -1455,6 +1478,7 @@ export class MockLedgerService {
     this.wastageEntries.update((list) =>
       list.map((w) => (w.orderId && idSet.has(w.orderId) ? { ...w, orderId: undefined } : w)),
     );
+    this.persistState();
 
     this.showToast(
       `Deleted order for ${clientName} (${totalBags} ${totalBags === 1 ? 'bag' : 'bags'} restored to stock).`,
@@ -1529,6 +1553,7 @@ export class MockLedgerService {
       ),
     );
 
+    this.persistState();
     if (preview.bagsDelta > 0) {
       const creditMsg =
         preview.overpaymentPaise > 0
@@ -1703,6 +1728,7 @@ export class MockLedgerService {
       );
     }
 
+    this.persistState();
     if (preview.totalBagsDelta > 0) {
       const creditMsg =
         preview.overpaymentPaise > 0 ? ' Overpayment credit flagged on order.' : '';
@@ -1769,6 +1795,7 @@ export class MockLedgerService {
       createdAt: new Date().toISOString(),
     };
     this.paymentRecords.update((list) => [payment, ...list]);
+    this.persistState();
 
     this.showToast('Recorded follow-up client payment.');
     return { ok: true };
@@ -1844,6 +1871,7 @@ export class MockLedgerService {
     );
 
     this.paymentRecords.update((list) => [...newPayments, ...list]);
+    this.persistState();
     this.showToast(`Recorded collection for ${this.getPartyName(input.clientId)}.`);
     return { ok: true };
   }
@@ -1885,6 +1913,7 @@ export class MockLedgerService {
     };
 
     this.wastageEntries.update((list) => [entry, ...list]);
+    this.persistState();
     this.showToast(`Logged ${(grams / 1000).toFixed(2)} kg wastage return (pending source rate).`);
     return { ok: true, data: entry };
   }
@@ -1922,6 +1951,7 @@ export class MockLedgerService {
       }),
     );
 
+    this.persistState();
     this.showToast('Source sale rate applied & deducted from Net Payable to Source.');
     return { ok: true, data: updatedEntry };
   }
@@ -1956,6 +1986,7 @@ export class MockLedgerService {
           return updated;
         }),
       );
+      this.persistState();
       this.showToast(`Updated ${trimmedName}.`);
       return { ok: true, data: updated };
     }
@@ -1979,6 +2010,7 @@ export class MockLedgerService {
     };
 
     this.parties.update((list) => [...list, created]);
+    this.persistState();
     this.showToast(`Added ${trimmedName} to ledger.`);
     return { ok: true, data: created };
   }
@@ -2005,6 +2037,7 @@ export class MockLedgerService {
     };
 
     this.expenseEntries.update((list) => [entry, ...list]);
+    this.persistState();
     const labelMap: Record<ExpenseCategory, string> = {
       PETROL: 'Petrol',
       LABOUR: 'Labour',
@@ -2014,7 +2047,7 @@ export class MockLedgerService {
     return { ok: true, data: entry };
   }
 
-  // ---------- Clear & Seed Data ----------
+  // ---------- Clear, Seed & Persistence ----------
 
   clearAllData(notify = true): void {
     this.parties.set([]);
@@ -2028,6 +2061,7 @@ export class MockLedgerService {
     this.orderProductFilter.set('ALL');
     this.pendingCollectionClientId.set(null);
     this.idCounter = 1;
+    this.removePersistedState();
     if (notify) {
       this.showToast('All ledger data cleared.', 'info');
     }
@@ -2046,8 +2080,86 @@ export class MockLedgerService {
     this.orderProductFilter.set('ALL');
     this.pendingCollectionClientId.set(null);
     this.idCounter = 100;
+    this.persistState();
     if (notify) {
       this.showToast('Sample ledger dataset loaded.', 'info');
+    }
+  }
+
+  private hydrateFromStorage(): void {
+    try {
+      const raw = globalThis.localStorage?.getItem(LEDGER_STORAGE_KEY);
+      if (!raw) {
+        this.idCounter = 1;
+        return;
+      }
+
+      const parsed = JSON.parse(raw) as Partial<PersistedLedgerState> | null;
+      if (!parsed || typeof parsed !== 'object') {
+        this.idCounter = 1;
+        return;
+      }
+
+      const parties = Array.isArray(parsed.parties) ? parsed.parties : [];
+      const inventoryEntries = Array.isArray(parsed.inventoryEntries) ? parsed.inventoryEntries : [];
+      const clientOrders = Array.isArray(parsed.clientOrders) ? parsed.clientOrders : [];
+      const paymentRecords = Array.isArray(parsed.paymentRecords) ? parsed.paymentRecords : [];
+      const wastageEntries = Array.isArray(parsed.wastageEntries) ? parsed.wastageEntries : [];
+      const expenseEntries = Array.isArray(parsed.expenseEntries) ? parsed.expenseEntries : [];
+
+      this.parties.set(parties);
+      this.inventoryEntries.set(inventoryEntries);
+      this.clientOrders.set(clientOrders);
+      this.paymentRecords.set(paymentRecords);
+      this.wastageEntries.set(wastageEntries);
+      this.expenseEntries.set(expenseEntries);
+
+      const allIds = [
+        ...parties.map((p) => p.id),
+        ...inventoryEntries.map((i) => i.id),
+        ...clientOrders.map((o) => o.id),
+        ...paymentRecords.map((p) => p.id),
+        ...wastageEntries.map((w) => w.id),
+        ...expenseEntries.map((e) => e.id),
+      ];
+      let maxNum = 0;
+      for (const id of allIds) {
+        const m = /-(\d+)$/.exec(id);
+        if (m) {
+          const n = Number(m[1]);
+          if (n > maxNum) maxNum = n;
+        }
+      }
+      const savedCounter = typeof parsed.idCounter === 'number' && parsed.idCounter > 0 ? parsed.idCounter : 1;
+      this.idCounter = Math.max(savedCounter, maxNum + 1);
+    } catch {
+      this.idCounter = 1;
+    }
+  }
+
+  private persistState(): void {
+    try {
+      const payload: PersistedLedgerState = {
+        version: 1,
+        idCounter: this.idCounter,
+        parties: this.parties(),
+        inventoryEntries: this.inventoryEntries(),
+        clientOrders: this.clientOrders(),
+        paymentRecords: this.paymentRecords(),
+        wastageEntries: this.wastageEntries(),
+        expenseEntries: this.expenseEntries(),
+      };
+      globalThis.localStorage?.setItem(LEDGER_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota or private-browsing errors
+    }
+  }
+
+  private removePersistedState(): void {
+    try {
+      globalThis.localStorage?.removeItem(LEDGER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
     }
   }
 }
