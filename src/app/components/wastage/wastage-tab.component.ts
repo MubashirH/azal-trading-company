@@ -17,14 +17,11 @@ import {
   X,
 } from 'lucide-angular';
 import { KeepFocusedVisibleDirective } from '../../directives/keep-focused-visible.directive';
-import {
-  PRODUCT_TYPES,
-  ProductType,
-  WastageEntry,
-  WastageStatus,
-} from '../../models/ledger.models';
+import { WastageEntry, WastageStatus } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
+  bagsToKg,
+  calculateBagTotalPaise,
   calculateWastageDeductionPaise,
   dateToMonthKey,
   formatDateShort,
@@ -36,7 +33,6 @@ import {
   paiseToRupees,
   rupeesToPaise,
 } from '../../utils/ledger-math.util';
-import { productStyle } from '../../utils/product-style.util';
 
 type WastageViewTab = 'entries' | 'monthly' | 'client';
 type WastageStatusFilter = 'ALL' | WastageStatus;
@@ -116,7 +112,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
             </div>
 
             <form [formGroup]="wastageForm" (ngSubmit)="submitWastage()" class="space-y-4">
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <!-- Date -->
             <div class="min-w-0">
               <label class="mb-1 block text-xs font-medium text-slate-700">Return Date</label>
@@ -144,7 +140,9 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
             <div>
               <label class="mb-1 block text-xs font-medium text-slate-700">Client</label>
               <select
+                aria-label="Wastage client"
                 formControlName="clientId"
+                (change)="onClientChanged()"
                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               >
                 @if (ledger.clients().length === 0) {
@@ -152,6 +150,35 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 }
                 @for (c of ledger.clients(); track c.id) {
                   <option [value]="c.id">{{ c.name }}</option>
+                }
+              </select>
+            </div>
+
+            <!-- Optional Order Ref (dynamically scoped to selected client's orders) -->
+            <div class="sm:col-span-2 lg:col-span-1">
+              <label class="mb-1 block text-xs font-medium text-slate-700">
+                Order Ref (Optional)
+              </label>
+              <select
+                aria-label="Wastage order reference"
+                formControlName="orderId"
+                (change)="onOrderRefChanged()"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              >
+                <option value="">
+                  {{
+                    clientOrderGroupsForSelectedClient().length > 0
+                      ? 'No specific order'
+                      : 'No orders for this client'
+                  }}
+                </option>
+                @for (ord of clientOrderGroupsForSelectedClient(); track ord.orderId) {
+                  <option [value]="ord.orderId">
+                    {{ formatDate(ord.date) }} {{ ord.clientName }} - {{ ord.totalBags }}
+                    {{ ord.totalBags === 1 ? 'bag' : 'bags' }} ({{
+                      formatCurrency(ord.totalAmountPaise)
+                    }})
+                  </option>
                 }
               </select>
             </div>
@@ -165,47 +192,52 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                 type="number"
                 min="0.001"
                 step="0.05"
+                inputmode="decimal"
                 formControlName="wastageKg"
                 placeholder="e.g. 12.5"
                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
               />
             </div>
 
-            <!-- Optional Order Ref -->
+            <!-- Wastage Rate (₹/kg) collected from client (only deducted from client order) -->
             <div>
               <label class="mb-1 block text-xs font-medium text-slate-700">
-                Order Ref (Optional)
+                Wastage Rate (₹/kg)
               </label>
-              <select
-                formControlName="orderId"
-                (change)="syncProductFromOrder()"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              >
-                <option value="">No specific order</option>
-                @for (ord of clientOrdersForSelectedClient(); track ord.id) {
-                  <option [value]="ord.id">
-                    {{ formatDate(ord.date) }} — {{ ord.productType }} ({{ ord.bags }} bags)
-                  </option>
-                }
-              </select>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputmode="decimal"
+                aria-label="Client wastage rate per kg"
+                formControlName="wastageRateRupees"
+                placeholder="e.g. 55.00"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+              />
+              <p class="mt-0.5 text-[10px] text-slate-500">Deducted from client order</p>
             </div>
 
-            <!-- Product Type -->
+            <!-- Source Rate (₹/kg) at which source sells wastage (deducted from total inventory cost) -->
             <div>
-              <label class="mb-1 block text-xs font-medium text-slate-700">Product Type</label>
-              <select
-                formControlName="productType"
-                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-              >
-                @for (pt of PRODUCT_TYPES; track pt) {
-                  <option [value]="pt">{{ pt }}</option>
-                }
-              </select>
+              <label class="mb-1 block text-xs font-medium text-slate-700">
+                Source Rate (₹/kg) <span class="font-normal text-slate-400">(Optional)</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputmode="decimal"
+                aria-label="Source sale rate per kg"
+                formControlName="sourceRateRupees"
+                placeholder="e.g. 24.00"
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none"
+              />
+              <p class="mt-0.5 text-[10px] text-slate-500">Deducted from total inventory cost</p>
             </div>
           </div>
 
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-5">
-            <div class="sm:col-span-3">
+            <div class="sm:col-span-2">
               <label class="mb-1 block text-xs font-medium text-slate-700">Notes</label>
               <input
                 type="text"
@@ -216,13 +248,39 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
             </div>
 
             <div
-              class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 sm:col-span-2"
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 sm:col-span-3"
             >
-              <div class="text-xs">
-                <p class="text-slate-500">Stored Precision</p>
-                <p class="font-semibold text-slate-900 tabular-nums">
-                  {{ formatWeight(liveWastageGrams()) }} ({{ liveWastageGrams() | number }} g)
-                </p>
+              <div class="flex flex-wrap items-center gap-4 text-xs">
+                <div>
+                  <p class="text-slate-500">Stored Precision</p>
+                  <p class="font-semibold text-slate-900 tabular-nums">
+                    {{ formatWeight(liveWastageGrams()) }} ({{ liveWastageGrams() | number }} g)
+                  </p>
+                </div>
+                @if (liveClientWastageCostPaise() > 0) {
+                  <div>
+                    <p class="text-slate-500">
+                      {{ wastageFormVal()?.orderId ? 'Order Deduction' : 'Client Wastage' }}
+                    </p>
+                    <p
+                      data-live-wastage-order-deduction
+                      class="font-bold text-rose-700 tabular-nums"
+                    >
+                      -{{ formatCurrency(liveClientWastageCostPaise()) }}
+                    </p>
+                  </div>
+                }
+                @if (liveSourceDeductionPaise() > 0) {
+                  <div>
+                    <p class="text-slate-500">Inventory Deduction</p>
+                    <p
+                      data-live-wastage-source-deduction
+                      class="font-bold text-emerald-700 tabular-nums"
+                    >
+                      -{{ formatCurrency(liveSourceDeductionPaise()) }}
+                    </p>
+                  </div>
+                }
               </div>
 
               <button
@@ -293,6 +351,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           @if (activeSubTab() === 'entries') {
             <div class="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Filter wastage by client"
                 [ngModel]="clientFilter()"
                 (ngModelChange)="clientFilter.set($event)"
                 class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
@@ -304,18 +363,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
               </select>
 
               <select
-                aria-label="Filter wastage by product type"
-                [ngModel]="productFilter()"
-                (ngModelChange)="productFilter.set($event)"
-                class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
-              >
-                <option value="ALL">All Products</option>
-                @for (pt of PRODUCT_TYPES; track pt) {
-                  <option [value]="pt">{{ pt }}</option>
-                }
-              </select>
-
-              <select
+                aria-label="Filter wastage by status"
                 [ngModel]="statusFilter()"
                 (ngModelChange)="statusFilter.set($event)"
                 class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
@@ -328,26 +376,40 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
           }
         </div>
 
-        <!-- View 1: Wastage Entries Table -->
+        <!-- View 1: Wastage Entries Table (Client-based, no Product column) -->
         @if (activeSubTab() === 'entries') {
           <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-left text-xs sm:text-sm">
               <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase">
                 <tr>
-                  <th class="px-4 py-3">Date</th>
-                  <th class="px-4 py-3">Month</th>
-                  <th class="w-[96px] max-w-[96px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3">Client</th>
-                  <th class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3">Product</th>
-                  <th class="px-4 py-3 text-right">Wastage (kg)</th>
-                  <th class="px-4 py-3 text-right">Source Rate/kg</th>
-                  <th class="px-4 py-3 text-right">Deduction (₹)</th>
-                  <th class="px-4 py-3">Status</th>
-                  <th class="px-4 py-3 text-right">Action</th>
+                  <th
+                    class="sticky left-0 z-20 w-[96px] min-w-[96px] max-w-[96px] border-r border-slate-200/80 bg-slate-50 px-2 py-2.5 whitespace-nowrap shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] sm:w-auto sm:min-w-0 sm:max-w-none sm:px-4 sm:py-3"
+                  >
+                    Client
+                  </th>
+                  <th class="px-4 py-3 whitespace-nowrap">Date</th>
+                  <th class="px-4 py-3 whitespace-nowrap">Month</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Wastage (kg)</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Source Rate/kg</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Deduction (₹)</th>
+                  <th class="px-4 py-3 whitespace-nowrap">Status</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-100 bg-white">
                 @for (entry of filteredEntries(); track entry.id) {
-                  <tr class="transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
+                  <tr class="group transition odd:bg-white even:bg-slate-50/75 hover:bg-slate-100/70">
+                    <td
+                      [title]="ledger.getPartyName(entry.clientId)"
+                      class="sticky left-0 z-10 w-[96px] min-w-[96px] max-w-[96px] border-r border-slate-100 bg-white px-2 py-2.5 text-[11px] leading-tight font-medium whitespace-normal break-words text-slate-900 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)] transition-colors group-even:bg-slate-50 group-hover:bg-slate-100 sm:w-auto sm:min-w-0 sm:max-w-none sm:px-4 sm:py-3 sm:text-sm sm:whitespace-nowrap"
+                    >
+                      {{ ledger.getPartyName(entry.clientId) }}
+                      @if (getOrderRefLabel(entry.orderId); as orderLabel) {
+                        <span class="mt-0.5 block text-[10px] font-normal text-slate-500">
+                          {{ orderLabel }}
+                        </span>
+                      }
+                    </td>
                     <td class="whitespace-nowrap px-4 py-3 font-medium text-slate-900 tabular-nums">
                       {{ formatDate(entry.date) }}
                       @if (entry.notes) {
@@ -359,24 +421,16 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                     <td class="whitespace-nowrap px-4 py-3 text-slate-600 tabular-nums">
                       {{ formatMonth(entry.monthKey) }}
                     </td>
-                    <td
-                      [title]="ledger.getPartyName(entry.clientId)"
-                      class="w-[96px] max-w-[96px] px-2 py-2.5 text-[11px] leading-tight font-medium whitespace-normal break-words text-slate-900 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:text-sm sm:whitespace-nowrap"
-                    >
-                      {{ ledger.getPartyName(entry.clientId) }}
-                    </td>
-                    <td class="w-[92px] max-w-[92px] px-2 py-2.5 sm:w-auto sm:max-w-none sm:px-4 sm:py-3 sm:whitespace-nowrap">
-                      <span
-                        [title]="entry.productType"
-                        class="inline-flex max-w-[84px] items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-tight sm:max-w-none sm:px-2.5 sm:text-xs"
-                        [ngClass]="getProductStyle(entry.productType).badge"
-                      >
-                        <lucide-icon [img]="getProductStyle(entry.productType).icon" class="h-2.5 w-2.5 shrink-0 sm:h-3 sm:w-3" />
-                        <span class="truncate">{{ entry.productType }}</span>
-                      </span>
-                    </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
                       {{ formatWeight(entry.wastageGrams) }}
+                      @if ((entry.clientDeductionAmountPaise ?? 0) > 0) {
+                        <span class="mt-0.5 block text-[11px] font-medium text-rose-600">
+                          Order −{{ formatCurrency(entry.clientDeductionAmountPaise!) }}
+                          @if (entry.clientRatePerKgPaise) {
+                            (&#64; {{ formatCurrency(entry.clientRatePerKgPaise) }}/kg)
+                          }
+                        </span>
+                      }
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right text-slate-700 tabular-nums">
                       @if (entry.sourceSaleRatePerKgPaise !== null) {
@@ -441,7 +495,7 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="9" class="px-4 py-8 text-center text-sm text-slate-500">
+                    <td colspan="8" class="px-4 py-8 text-center text-sm text-slate-500">
                       No wastage entries match the active filters.
                     </td>
                   </tr>
@@ -494,6 +548,12 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                       -{{ formatCurrency(row.totalDeductionPaise) }}
                     </td>
                   </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">
+                      No monthly wastage recorded yet.
+                    </td>
+                  </tr>
                 }
               </tbody>
             </table>
@@ -538,6 +598,12 @@ type WastageStatusFilter = 'ALL' | WastageStatus;
                     </td>
                     <td class="px-4 py-3 text-right font-bold text-emerald-700 tabular-nums">
                       -{{ formatCurrency(row.totalDeductionPaise) }}
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="px-4 py-8 text-center text-sm text-slate-500">
+                      No client wastage recorded for the selected period.
                     </td>
                   </tr>
                 }
@@ -664,8 +730,6 @@ export class WastageTabComponent {
   private readonly fb = inject(FormBuilder);
 
   readonly WastageStatus = WastageStatus;
-  readonly PRODUCT_TYPES = PRODUCT_TYPES;
-  readonly getProductStyle = productStyle;
 
   readonly RecycleIcon = Recycle;
   readonly CalculatorIcon = Calculator;
@@ -676,7 +740,6 @@ export class WastageTabComponent {
 
   readonly activeSubTab = signal<WastageViewTab>('entries');
   readonly clientFilter = signal<string>('ALL');
-  readonly productFilter = signal<string>('ALL');
   readonly statusFilter = signal<WastageStatusFilter>('ALL');
 
   readonly wastageError = signal<string | null>(null);
@@ -693,8 +756,9 @@ export class WastageTabComponent {
     date: [getTodayIsoDate(), Validators.required],
     monthKey: [dateToMonthKey(getTodayIsoDate()), [Validators.required, Validators.pattern(/^\d{4}-\d{2}$/)]],
     clientId: ['', Validators.required],
-    productType: [ProductType.RASI as ProductType, Validators.required],
     wastageKg: [10, [Validators.required, Validators.min(0.001)]],
+    wastageRateRupees: [null as number | null, [Validators.min(0)]],
+    sourceRateRupees: [null as number | null, [Validators.min(0)]],
     orderId: [''],
     notes: [''],
   });
@@ -717,19 +781,84 @@ export class WastageTabComponent {
     kgToGrams(this.wastageFormVal()?.wastageKg),
   );
 
-  readonly clientOrdersForSelectedClient = computed(() => {
+  readonly liveClientWastageCostPaise = computed(() => {
+    const ratePaise = rupeesToPaise(this.wastageFormVal()?.wastageRateRupees);
+    if (ratePaise <= 0) return 0;
+    return calculateWastageDeductionPaise(this.liveWastageGrams(), ratePaise);
+  });
+
+  readonly liveSourceDeductionPaise = computed(() => {
+    const ratePaise = rupeesToPaise(this.wastageFormVal()?.sourceRateRupees);
+    if (ratePaise <= 0) return 0;
+    return calculateWastageDeductionPaise(this.liveWastageGrams(), ratePaise);
+  });
+
+  readonly clientOrderGroupsForSelectedClient = computed<
+    {
+      orderId: string;
+      clientName: string;
+      date: string;
+      totalBags: number;
+      totalAmountPaise: number;
+      avgRatePerKgPaise: number;
+    }[]
+  >(() => {
     const clientId = this.wastageFormVal()?.clientId;
-    return this.ledger.clientOrders().filter((o) => o.clientId === clientId);
+    if (!clientId) return [];
+    const clientName = this.ledger.getPartyName(clientId);
+
+    const grouped = new Map<
+      string,
+      {
+        orderId: string;
+        clientName: string;
+        date: string;
+        totalBags: number;
+        totalAmountPaise: number;
+        grossAmountPaise: number;
+      }
+    >();
+    for (const ord of this.ledger.clientOrders()) {
+      if (ord.clientId !== clientId) continue;
+      const lineGross = calculateBagTotalPaise(ord.bags, ord.ratePerKgPaise);
+      const existing = grouped.get(ord.date);
+      if (!existing) {
+        grouped.set(ord.date, {
+          orderId: ord.id,
+          clientName,
+          date: ord.date,
+          totalBags: ord.bags,
+          totalAmountPaise: ord.totalAmountPaise,
+          grossAmountPaise: lineGross,
+        });
+      } else {
+        existing.totalBags += ord.bags;
+        existing.totalAmountPaise += ord.totalAmountPaise;
+        existing.grossAmountPaise += lineGross;
+      }
+    }
+
+    return Array.from(grouped.values())
+      .map((g) => {
+        const totalKg = bagsToKg(g.totalBags);
+        return {
+          orderId: g.orderId,
+          clientName: g.clientName,
+          date: g.date,
+          totalBags: g.totalBags,
+          totalAmountPaise: g.totalAmountPaise,
+          avgRatePerKgPaise: totalKg > 0 ? Math.round(g.grossAmountPaise / totalKg) : 0,
+        };
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
   });
 
   readonly filteredEntries = computed(() => {
     const client = this.clientFilter();
-    const product = this.productFilter();
     const status = this.statusFilter();
 
     return this.ledger.filteredWastageEntries().filter((w) => {
       if (client !== 'ALL' && w.clientId !== client) return false;
-      if (product !== 'ALL' && w.productType !== product) return false;
       if (status !== 'ALL' && w.status !== status) return false;
       return true;
     });
@@ -756,13 +885,38 @@ export class WastageTabComponent {
     }
   }
 
-  syncProductFromOrder(): void {
-    const orderId = this.wastageForm.controls.orderId.value;
-    if (!orderId) return;
-    const ord = this.ledger.clientOrders().find((o) => o.id === orderId);
-    if (ord) {
-      this.wastageForm.controls.productType.setValue(ord.productType);
+  onClientChanged(): void {
+    // Reset selected order ref and wastage rate so they never stay stale across clients
+    this.wastageForm.patchValue({
+      orderId: '',
+      wastageRateRupees: null,
+    });
+  }
+
+  onOrderRefChanged(): void {
+    const selectedOrderId = this.wastageForm.controls.orderId.value;
+    if (!selectedOrderId) {
+      return;
     }
+    const matched = this.clientOrderGroupsForSelectedClient().find(
+      (g) => g.orderId === selectedOrderId,
+    );
+    if (matched && matched.avgRatePerKgPaise > 0) {
+      this.wastageForm.controls.wastageRateRupees.setValue(
+        paiseToRupees(matched.avgRatePerKgPaise),
+      );
+    }
+  }
+
+  getOrderRefLabel(orderId?: string): string | null {
+    if (!orderId) return null;
+    const ord = this.ledger.clientOrders().find((o) => o.id === orderId);
+    if (!ord) return null;
+    const sameOrderBags = this.ledger
+      .clientOrders()
+      .filter((o) => o.clientId === ord.clientId && o.date === ord.date)
+      .reduce((sum, o) => sum + o.bags, 0);
+    return `Order: ${formatDateShort(ord.date)} (${sameOrderBags}b)`;
   }
 
   openWastageModal(): void {
@@ -775,6 +929,8 @@ export class WastageTabComponent {
       monthKey: dateToMonthKey(today),
       clientId: validClient ? currentClientId : (this.ledger.clients()[0]?.id ?? ''),
       orderId: '',
+      wastageRateRupees: null,
+      sourceRateRupees: null,
     });
     this.showWastageModal.set(true);
   }
@@ -791,13 +947,16 @@ export class WastageTabComponent {
     }
 
     const v = this.wastageForm.getRawValue();
+    const clientRatePaise = rupeesToPaise(v.wastageRateRupees);
+    const sourceRatePaise = rupeesToPaise(v.sourceRateRupees);
     const res = this.ledger.addWastageEntry({
       date: v.date!,
       monthKey: v.monthKey!,
       clientId: v.clientId!,
-      productType: v.productType!,
       orderId: v.orderId || undefined,
       wastageGrams: kgToGrams(v.wastageKg),
+      clientRatePerKgPaise: clientRatePaise > 0 ? clientRatePaise : null,
+      sourceSaleRatePerKgPaise: sourceRatePaise > 0 ? sourceRatePaise : null,
       notes: v.notes || undefined,
     });
 
@@ -808,6 +967,8 @@ export class WastageTabComponent {
 
     this.wastageForm.patchValue({
       wastageKg: 5,
+      wastageRateRupees: null,
+      sourceRateRupees: null,
       orderId: '',
       notes: '',
     });

@@ -254,6 +254,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                   </th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Bags</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Total Billed</th>
+                  <th class="px-4 py-3 text-right whitespace-nowrap">Wastage Ded.</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Collected</th>
                   <th class="px-4 py-3 text-right whitespace-nowrap">Balance</th>
                   <th class="px-4 py-3 whitespace-nowrap">Status</th>
@@ -286,7 +287,29 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                       <span class="ml-1 text-xs text-slate-400">({{ row.orderCount }})</span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
+                      @if (row.wastageDeductionPaise > 0) {
+                        <span class="block text-[10px] font-normal text-slate-400 line-through">
+                          {{ formatCurrency(row.grossRevenuePaise) }}
+                        </span>
+                      }
                       {{ formatCurrency(row.revenuePaise) }}
+                    </td>
+                    <td
+                      data-collection-wastage-cell
+                      class="whitespace-nowrap px-4 py-3 text-right tabular-nums"
+                    >
+                      @if (row.wastageDeductionPaise > 0) {
+                        <span class="font-semibold text-rose-600">
+                          -{{ formatCurrency(row.wastageDeductionPaise) }}
+                        </span>
+                        @if (row.clientWastageRatePerKgPaise !== null) {
+                          <span class="mt-0.5 block text-[10px] font-medium text-slate-500">
+                            &#64; {{ formatCurrency(row.clientWastageRatePerKgPaise) }}/kg
+                          </span>
+                        }
+                      } @else {
+                        <span class="text-slate-400">—</span>
+                      }
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-right font-semibold text-emerald-700 tabular-nums">
                       {{ formatCurrency(row.paidPaise) }}
@@ -355,7 +378,7 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
                   </tr>
                 } @empty {
                   <tr>
-                    <td colspan="7" class="px-4 py-8 text-center text-sm text-slate-500">
+                    <td colspan="8" class="px-4 py-8 text-center text-sm text-slate-500">
                       No clients with orders match the active filters.
                     </td>
                   </tr>
@@ -470,6 +493,11 @@ type ClientBalanceFilter = 'ALL' | 'DUE' | 'SETTLED' | 'OVERPAID';
               <p class="mt-0.5 font-semibold text-slate-900 tabular-nums">
                 {{ formatCurrency(activeClientTotals().billedPaise) }}
               </p>
+              @if (activeClientTotals().wastageDeductionPaise > 0) {
+                <p class="mt-0.5 text-[10px] font-medium text-rose-600 tabular-nums">
+                  Wastage: -{{ formatCurrency(activeClientTotals().wastageDeductionPaise) }}
+                </p>
+              }
             </div>
             <div>
               <p class="text-slate-500">Collected</p>
@@ -667,10 +695,13 @@ export class CollectionTabComponent {
 
   readonly activeClientTotals = computed(() => {
     const id = this.activeClientId();
-    if (!id) return { billedPaise: 0, collectedPaise: 0, duePaise: 0 };
+    if (!id) {
+      return { billedPaise: 0, wastageDeductionPaise: 0, collectedPaise: 0, duePaise: 0 };
+    }
     const orders = this.ledger.clientOrders().filter((o) => o.clientId === id);
     return {
       billedPaise: orders.reduce((s, o) => s + o.totalAmountPaise, 0),
+      wastageDeductionPaise: orders.reduce((s, o) => s + (o.wastageDeductionPaise ?? 0), 0),
       collectedPaise: orders.reduce((s, o) => s + o.paidAmountPaise, 0),
       duePaise: orders.reduce((s, o) => s + o.balanceDuePaise, 0),
     };

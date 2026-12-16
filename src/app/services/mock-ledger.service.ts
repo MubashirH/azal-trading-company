@@ -33,6 +33,7 @@ import {
   calculateWastageDeductionPaise,
   dateToMonthKey,
   formatDateShort,
+  formatInr,
   getTodayIsoDate,
 } from '../utils/ledger-math.util';
 
@@ -238,6 +239,10 @@ export class MockLedgerService {
       .reduce((sum, w) => sum + w.deductionAmountPaise, 0),
   );
 
+  readonly netInventoryCostPaise = computed<number>(
+    () => this.totalInventoryCostPaise() - this.totalWastageDeductionsPaise(),
+  );
+
   readonly netSourcePayablePaise = computed<number>(() =>
     calculateNetSourcePayablePaise(
       this.totalInventoryCostPaise(),
@@ -250,6 +255,10 @@ export class MockLedgerService {
 
   readonly periodInventoryCostPaise = computed<number>(() =>
     this.filteredInventoryEntries().reduce((sum, e) => sum + e.totalAmountPaise, 0),
+  );
+
+  readonly periodNetInventoryCostPaise = computed<number>(
+    () => this.periodInventoryCostPaise() - this.periodWastageDeductionPaise(),
   );
 
   readonly periodInventoryPaidPaise = computed<number>(() =>
@@ -326,18 +335,6 @@ export class MockLedgerService {
     const entries = this.filteredWastageEntries();
     const parties = this.partyMap();
     const grouped = new Map<string, ClientWastageSummary>();
-
-    for (const client of this.clients()) {
-      grouped.set(client.id, {
-        clientId: client.id,
-        clientName: client.name,
-        entryCount: 0,
-        totalGrams: 0,
-        pendingGrams: 0,
-        deductedGrams: 0,
-        totalDeductionPaise: 0,
-      });
-    }
 
     for (const entry of entries) {
       const existing = grouped.get(entry.clientId) ?? {
@@ -550,9 +547,30 @@ export class MockLedgerService {
       .map((client) => {
         const clientOrders = orders.filter((o) => o.clientId === client.id);
         const clientWastage = wastages.filter((w) => w.clientId === client.id);
+        const orderIdSet = new Set(clientOrders.map((o) => o.id));
+        const linkedClientWastage = this.wastageEntries().filter(
+          (w) =>
+            w.clientId === client.id &&
+            !!w.orderId &&
+            orderIdSet.has(w.orderId) &&
+            (w.clientDeductionAmountPaise ?? 0) > 0,
+        );
+        const wastageDeductedGrams = linkedClientWastage.reduce(
+          (s, w) => s + w.wastageGrams,
+          0,
+        );
 
         const bagsOrdered = clientOrders.reduce((s, o) => s + o.bags, 0);
+        const wastageDeductionPaise = clientOrders.reduce(
+          (s, o) => s + (o.wastageDeductionPaise ?? 0),
+          0,
+        );
+        const clientWastageRatePerKgPaise =
+          wastageDeductionPaise > 0 && wastageDeductedGrams > 0
+            ? Math.round((wastageDeductionPaise * 1000) / wastageDeductedGrams)
+            : null;
         const revenuePaise = clientOrders.reduce((s, o) => s + o.totalAmountPaise, 0);
+        const grossRevenuePaise = revenuePaise + wastageDeductionPaise;
         const paidPaise = clientOrders.reduce((s, o) => s + o.paidAmountPaise, 0);
         const balanceDuePaise = clientOrders.reduce((s, o) => s + o.balanceDuePaise, 0);
         const overpaymentPaise = clientOrders.reduce((s, o) => s + o.overpaymentPaise, 0);
@@ -570,6 +588,10 @@ export class MockLedgerService {
           orderCount: clientOrders.length,
           bagsOrdered,
           kgOrdered: bagsToKg(bagsOrdered),
+          grossRevenuePaise,
+          wastageDeductionPaise,
+          wastageDeductedGrams,
+          clientWastageRatePerKgPaise,
           revenuePaise,
           paidPaise,
           balanceDuePaise,
@@ -1501,7 +1523,9 @@ export class MockLedgerService {
     if (!order) return null;
 
     const newBags = Math.max(0, Math.trunc(newBagsInput || 0));
-    const newTotalAmountPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const grossTotalPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const appliedWastagePaise = Math.min(order.wastageDeductionPaise ?? 0, grossTotalPaise);
+    const newTotalAmountPaise = grossTotalPaise - appliedWastagePaise;
     const newBalanceDuePaise = Math.max(0, newTotalAmountPaise - order.paidAmountPaise);
     const overpaymentPaise = Math.max(0, order.paidAmountPaise - newTotalAmountPaise);
 
@@ -1546,12 +1570,15 @@ export class MockLedgerService {
     }
 
     const now = new Date().toISOString();
+    const newGrossTotalPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const appliedWastagePaise = Math.min(order.wastageDeductionPaise ?? 0, newGrossTotalPaise);
     this.clientOrders.update((list) =>
       list.map((o) =>
         o.id === order.id
           ? {
               ...o,
               bags: newBags,
+              wastageDeductionPaise: appliedWastagePaise > 0 ? appliedWastagePaise : undefined,
               totalAmountPaise: preview.newTotalAmountPaise,
               balanceDuePaise: preview.newBalanceDuePaise,
               overpaymentPaise: preview.overpaymentPaise,
@@ -1587,6 +1614,7 @@ export class MockLedgerService {
     const orderMap = new Map(this.clientOrders().map((o) => [o.id, o]));
     const lines: GroupBagEditLinePreview[] = [];
     let totalPaidPaise = 0;
+    let totalExistingWastagePaise = 0;
 
     for (const u of updates) {
       const order = orderMap.get(u.orderId);
@@ -1594,6 +1622,7 @@ export class MockLedgerService {
       const newBags = Math.max(0, Math.trunc(u.newBags || 0));
       const newTotalAmountPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
       totalPaidPaise += order.paidAmountPaise;
+      totalExistingWastagePaise += order.wastageDeductionPaise ?? 0;
       lines.push({
         orderId: order.id,
         productType: order.productType,
@@ -1607,7 +1636,9 @@ export class MockLedgerService {
 
     const previousTotalBags = lines.reduce((sum, l) => sum + l.previousBags, 0);
     const newTotalBags = lines.reduce((sum, l) => sum + l.newBags, 0);
-    const newGrandTotalPaise = lines.reduce((sum, l) => sum + l.newTotalAmountPaise, 0);
+    const grossGrandTotalPaise = lines.reduce((sum, l) => sum + l.newTotalAmountPaise, 0);
+    const appliedWastagePaise = Math.min(totalExistingWastagePaise, grossGrandTotalPaise);
+    const newGrandTotalPaise = grossGrandTotalPaise - appliedWastagePaise;
     const newBalanceDuePaise = Math.max(0, newGrandTotalPaise - totalPaidPaise);
     const overpaymentPaise = Math.max(0, totalPaidPaise - newGrandTotalPaise);
 
@@ -1683,13 +1714,17 @@ export class MockLedgerService {
     const removedIds = new Set(resolved.filter((r) => r.newBags === 0).map((r) => r.order.id));
     const firstSurvivingId = surviving[0].order.id;
 
-    // Re-allocate total group paid amount sequentially across surviving lines
+    // Preserve group wastage deduction and re-allocate total group paid sequentially across surviving lines
+    let remainingWastage = resolved.reduce((sum, r) => sum + (r.order.wastageDeductionPaise ?? 0), 0);
     let remainingPaid = preview.totalPaidPaise;
     const now = new Date().toISOString();
     const updatedById = new Map<string, ClientOrder>();
 
     surviving.forEach((item, idx) => {
-      const newTotal = calculateBagTotalPaise(item.newBags, item.order.ratePerKgPaise);
+      const grossLineTotal = calculateBagTotalPaise(item.newBags, item.order.ratePerKgPaise);
+      const lineWastage = Math.min(remainingWastage, grossLineTotal);
+      remainingWastage -= lineWastage;
+      const newTotal = grossLineTotal - lineWastage;
       let linePaid: number;
       let lineBalance: number;
       let lineOverpayment: number;
@@ -1709,6 +1744,7 @@ export class MockLedgerService {
       updatedById.set(item.order.id, {
         ...item.order,
         bags: item.newBags,
+        wastageDeductionPaise: lineWastage > 0 ? lineWastage : undefined,
         totalAmountPaise: newTotal,
         paidAmountPaise: linePaid,
         balanceDuePaise: lineBalance,
@@ -1733,7 +1769,9 @@ export class MockLedgerService {
         ),
       );
       this.wastageEntries.update((list) =>
-        list.map((w) => (w.orderId && removedIds.has(w.orderId) ? { ...w, orderId: undefined } : w)),
+        list.map((w) =>
+          w.orderId && removedIds.has(w.orderId) ? { ...w, orderId: firstSurvivingId } : w,
+        ),
       );
     }
 
@@ -1894,6 +1932,8 @@ export class MockLedgerService {
     productType?: ProductType;
     orderId?: string;
     wastageGrams: number;
+    clientRatePerKgPaise?: number | null;
+    sourceSaleRatePerKgPaise?: number | null;
     notes?: string;
   }): ActionResult<WastageEntry> {
     const grams = Math.trunc(input.wastageGrams);
@@ -1901,30 +1941,160 @@ export class MockLedgerService {
       return { ok: false, error: 'Wastage weight must be greater than 0 kg.' };
     }
 
+    const rawClientRate =
+      input.clientRatePerKgPaise !== undefined && input.clientRatePerKgPaise !== null
+        ? Math.trunc(input.clientRatePerKgPaise)
+        : 0;
+    if (rawClientRate < 0) {
+      return { ok: false, error: 'Client wastage rate per kg cannot be negative.' };
+    }
+
+    const rawSourceRate =
+      input.sourceSaleRatePerKgPaise !== undefined && input.sourceSaleRatePerKgPaise !== null
+        ? Math.trunc(input.sourceSaleRatePerKgPaise)
+        : 0;
+    if (rawSourceRate < 0) {
+      return { ok: false, error: 'Source rate per kg cannot be negative.' };
+    }
+
     const linkedOrder = input.orderId
       ? this.clientOrders().find((o) => o.id === input.orderId)
       : undefined;
-    const productType = input.productType ?? linkedOrder?.productType ?? ProductType.RASI;
-    const monthKey = input.monthKey?.trim() || dateToMonthKey(input.date);
+    const clientRatePerKgPaise = rawClientRate > 0 ? rawClientRate : null;
+    const calculatedClientDeductionPaise =
+      clientRatePerKgPaise !== null
+        ? calculateWastageDeductionPaise(grams, clientRatePerKgPaise)
+        : 0;
+
+    const sourceSaleRatePerKgPaise = rawSourceRate > 0 ? rawSourceRate : null;
+    const sourceDeductionAmountPaise =
+      sourceSaleRatePerKgPaise !== null
+        ? calculateWastageDeductionPaise(grams, sourceSaleRatePerKgPaise)
+        : 0;
+
+    let appliedToOrderPaise = 0;
+    let flaggedOverpayment = false;
+    if (linkedOrder && calculatedClientDeductionPaise > 0) {
+      const applied = this.applyWastageDeductionToOrderGroup(
+        linkedOrder.clientId,
+        linkedOrder.date,
+        calculatedClientDeductionPaise,
+      );
+      appliedToOrderPaise = applied.appliedPaise;
+      flaggedOverpayment = applied.overpaymentPaise > 0;
+    }
+
+    const productType = input.productType ?? linkedOrder?.productType;
+    const monthKey = dateToMonthKey(input.date);
     const entry: WastageEntry = {
       id: this.nextId('wst'),
       date: input.date,
-      monthKey,
+      monthKey: input.monthKey?.trim() || monthKey,
       clientId: input.clientId,
       productType,
       orderId: input.orderId?.trim() || undefined,
       wastageGrams: grams,
-      status: WastageStatus.PENDING_SOURCE_RATE,
-      sourceSaleRatePerKgPaise: null,
-      deductionAmountPaise: 0,
+      clientRatePerKgPaise,
+      clientDeductionAmountPaise: linkedOrder
+        ? appliedToOrderPaise
+        : calculatedClientDeductionPaise,
+      status:
+        sourceSaleRatePerKgPaise !== null
+          ? WastageStatus.DEDUCTED
+          : WastageStatus.PENDING_SOURCE_RATE,
+      sourceSaleRatePerKgPaise,
+      deductionAmountPaise: sourceDeductionAmountPaise,
+      settledDate: sourceSaleRatePerKgPaise !== null ? input.date : undefined,
       notes: input.notes?.trim() || undefined,
       createdAt: new Date().toISOString(),
     };
 
     this.wastageEntries.update((list) => [entry, ...list]);
     this.persistState();
-    this.showToast(`Logged ${(grams / 1000).toFixed(2)} kg wastage return (pending source rate).`);
+    const parts: string[] = [];
+    if (appliedToOrderPaise > 0) {
+      parts.push(`order −${formatInr(appliedToOrderPaise)}`);
+    }
+    if (sourceDeductionAmountPaise > 0) {
+      parts.push(`inventory −${formatInr(sourceDeductionAmountPaise)}`);
+    }
+    if (parts.length > 0) {
+      const creditNote = flaggedOverpayment ? ' Overpayment credit flagged on order.' : '';
+      this.showToast(
+        `Logged ${(grams / 1000).toFixed(2)} kg wastage (${parts.join(', ')}).${creditNote}`,
+        flaggedOverpayment ? 'warning' : 'success',
+      );
+    } else {
+      this.showToast(`Logged ${(grams / 1000).toFixed(2)} kg wastage return (pending source rate).`);
+    }
     return { ok: true, data: entry };
+  }
+
+  private applyWastageDeductionToOrderGroup(
+    clientId: string,
+    date: string,
+    addedDeductionPaise: number,
+  ): { appliedPaise: number; overpaymentPaise: number } {
+    const groupLines = this.clientOrders().filter(
+      (o) => o.clientId === clientId && o.date === date,
+    );
+    if (groupLines.length === 0 || addedDeductionPaise <= 0) {
+      return { appliedPaise: 0, overpaymentPaise: 0 };
+    }
+
+    const existingWastage = groupLines.reduce((sum, o) => sum + (o.wastageDeductionPaise ?? 0), 0);
+    const groupGross = groupLines.reduce(
+      (sum, o) => sum + calculateBagTotalPaise(o.bags, o.ratePerKgPaise),
+      0,
+    );
+    const remainingCapacity = Math.max(0, groupGross - existingWastage);
+    const appliedPaise = Math.min(addedDeductionPaise, remainingCapacity);
+    if (appliedPaise <= 0) {
+      return { appliedPaise: 0, overpaymentPaise: 0 };
+    }
+
+    let remainingWastage = existingWastage + appliedPaise;
+    let remainingPaid = groupLines.reduce((sum, o) => sum + o.paidAmountPaise, 0);
+    const now = new Date().toISOString();
+    const updatedById = new Map<string, ClientOrder>();
+    let groupOverpaymentPaise = 0;
+
+    groupLines.forEach((line, idx) => {
+      const gross = calculateBagTotalPaise(line.bags, line.ratePerKgPaise);
+      const lineWastage = Math.min(remainingWastage, gross);
+      remainingWastage -= lineWastage;
+      const newNetTotal = gross - lineWastage;
+
+      let linePaid: number;
+      let lineBalance: number;
+      let lineOverpayment: number;
+
+      if (idx < groupLines.length - 1) {
+        linePaid = Math.min(remainingPaid, newNetTotal);
+        remainingPaid -= linePaid;
+        lineBalance = Math.max(0, newNetTotal - linePaid);
+        lineOverpayment = 0;
+      } else {
+        linePaid = remainingPaid;
+        remainingPaid = 0;
+        lineBalance = Math.max(0, newNetTotal - linePaid);
+        lineOverpayment = Math.max(0, linePaid - newNetTotal);
+        groupOverpaymentPaise = lineOverpayment;
+      }
+
+      updatedById.set(line.id, {
+        ...line,
+        wastageDeductionPaise: lineWastage > 0 ? lineWastage : undefined,
+        totalAmountPaise: newNetTotal,
+        paidAmountPaise: linePaid,
+        balanceDuePaise: lineBalance,
+        overpaymentPaise: lineOverpayment,
+        lastEditedAt: now,
+      });
+    });
+
+    this.clientOrders.update((list) => list.map((o) => updatedById.get(o.id) ?? o));
+    return { appliedPaise, overpaymentPaise: groupOverpaymentPaise };
   }
 
   applySourceWastageRate(input: {
@@ -2022,6 +2192,44 @@ export class MockLedgerService {
     this.persistState();
     this.showToast(`Added ${trimmedName} to ledger.`);
     return { ok: true, data: created };
+  }
+
+  deleteParty(partyId: string): ActionResult {
+    const party = this.parties().find((p) => p.id === partyId);
+    if (!party) {
+      return { ok: false, error: 'Client profile not found.' };
+    }
+
+    if (party.type === PartyType.SOURCE) {
+      const invCount = this.inventoryEntries().filter((e) => e.sourceId === partyId).length;
+      if (invCount > 0) {
+        return {
+          ok: false,
+          error: `Cannot delete ${party.name}: ${invCount} inventory entry(ies) are linked to this source.`,
+        };
+      }
+    }
+
+    const orderCount = this.clientOrders().filter((o) => o.clientId === partyId).length;
+    const wastageCount = this.wastageEntries().filter((w) => w.clientId === partyId).length;
+    if (orderCount > 0 || wastageCount > 0) {
+      const parts: string[] = [];
+      if (orderCount > 0) parts.push(`${orderCount} order(s)`);
+      if (wastageCount > 0) parts.push(`${wastageCount} wastage entry(ies)`);
+      return {
+        ok: false,
+        error: `Cannot delete ${party.name}: linked to ${parts.join(' and ')}. Delete those records first.`,
+      };
+    }
+
+    this.parties.update((list) => list.filter((p) => p.id !== partyId));
+    // Unlink any optional client attribution on expenses
+    this.expenseEntries.update((list) =>
+      list.map((e) => (e.clientId === partyId ? { ...e, clientId: undefined } : e)),
+    );
+    this.persistState();
+    this.showToast(`Deleted client ${party.name}.`, 'info');
+    return { ok: true };
   }
 
   // ---------- Expense Actions ----------

@@ -15,6 +15,7 @@ import {
 import {
   Check,
   ChevronDown,
+  Edit3,
   LucideAngularModule,
   Search,
   ShoppingCart,
@@ -167,28 +168,42 @@ interface ProductLinePreview {
 
                       <!-- Filtered Clients -->
                       @for (client of filteredClients(); track client.id) {
-                        <button
-                          type="button"
-                          (click)="selectClient(client)"
-                          class="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition hover:bg-slate-50"
+                        <div
+                          class="flex items-center justify-between gap-1 pr-1.5 transition hover:bg-slate-50"
                           [ngClass]="
                             orderFormVal()?.clientId === client.id
                               ? 'bg-slate-50 font-semibold text-indigo-700'
                               : 'text-slate-700'
                           "
                         >
-                          <div class="min-w-0">
-                            <p class="truncate">{{ client.name }}</p>
-                            @if (client.location) {
-                              <p class="truncate text-[11px] font-normal text-slate-400">
-                                {{ client.location }}
-                              </p>
+                          <button
+                            type="button"
+                            (click)="selectClient(client)"
+                            class="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-xs"
+                          >
+                            <div class="min-w-0">
+                              <p class="truncate">{{ client.name }}</p>
+                              @if (client.location) {
+                                <p class="truncate text-[11px] font-normal text-slate-400">
+                                  {{ client.location }}
+                                </p>
+                              }
+                            </div>
+                            @if (orderFormVal()?.clientId === client.id) {
+                              <lucide-icon [img]="CheckIcon" class="ml-1.5 h-3.5 w-3.5 shrink-0 text-indigo-600" />
                             }
-                          </div>
-                          @if (orderFormVal()?.clientId === client.id) {
-                            <lucide-icon [img]="CheckIcon" class="h-3.5 w-3.5 shrink-0 text-indigo-600" />
-                          }
-                        </button>
+                          </button>
+                          <button
+                            type="button"
+                            (click)="$event.stopPropagation(); openEditClientModal(client)"
+                            [attr.data-edit-client]="client.id"
+                            [attr.aria-label]="'Edit ' + client.name"
+                            title="Edit client"
+                            class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-amber-200 hover:bg-amber-50 hover:text-amber-700"
+                          >
+                            <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       } @empty {
                         <p class="px-3 py-3 text-center text-xs text-slate-400">
                           No matching clients. Use "+ Add New Client" above.
@@ -479,12 +494,13 @@ interface ProductLinePreview {
       </div>
     }
 
-    <!-- Nested Add New Client Modal -->
+    <!-- Nested Add / Edit Client Modal -->
     <app-party-form-modal
       [isOpen]="showAddClientModal()"
-      [editingParty]="null"
-      (closed)="showAddClientModal.set(false)"
+      [editingParty]="editingClient()"
+      (closed)="closePartyModal()"
       (saved)="onNewClientSaved($event)"
+      (deleted)="onClientDeleted($event)"
     />
   `,
 })
@@ -496,6 +512,7 @@ export class CreateOrderModalComponent {
   readonly PRODUCT_TYPES = PRODUCT_TYPES;
   readonly ShoppingCartIcon = ShoppingCart;
   readonly ChevronDownIcon = ChevronDown;
+  readonly EditIcon = Edit3;
   readonly SearchIcon = Search;
   readonly UserPlusIcon = UserPlus;
   readonly CheckIcon = Check;
@@ -505,6 +522,7 @@ export class CreateOrderModalComponent {
   readonly clientDropdownOpen = signal<boolean>(false);
   readonly clientSearch = signal<string>('');
   readonly showAddClientModal = signal<boolean>(false);
+  readonly editingClient = signal<Party | null>(null);
 
   readonly orderForm = this.fb.group(
     {
@@ -757,12 +775,34 @@ export class CreateOrderModalComponent {
 
   openAddClientModal(): void {
     this.clientDropdownOpen.set(false);
+    this.editingClient.set(null);
     this.showAddClientModal.set(true);
+  }
+
+  openEditClientModal(client: Party): void {
+    this.clientDropdownOpen.set(false);
+    this.editingClient.set(client);
+    this.showAddClientModal.set(true);
+  }
+
+  closePartyModal(): void {
+    this.showAddClientModal.set(false);
+    this.editingClient.set(null);
   }
 
   onNewClientSaved(party: Party): void {
     this.showAddClientModal.set(false);
+    this.editingClient.set(null);
     this.orderForm.controls.clientId.setValue(party.id);
+    this.clientSearch.set('');
+  }
+
+  onClientDeleted(party: Party): void {
+    this.showAddClientModal.set(false);
+    this.editingClient.set(null);
+    if (this.orderForm.controls.clientId.value === party.id) {
+      this.orderForm.controls.clientId.setValue(this.ledger.clients()[0]?.id ?? '');
+    }
     this.clientSearch.set('');
   }
 

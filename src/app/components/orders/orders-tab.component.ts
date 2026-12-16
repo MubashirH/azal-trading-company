@@ -35,6 +35,7 @@ import {
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
   bagsToKg,
+  calculateBagTotalPaise,
   formatDateShort,
   formatInr,
   getTodayIsoDate,
@@ -330,19 +331,36 @@ export type EditOrderBagLineForm = FormGroup<{
 
                     <!-- Line Total (In rows) -->
                     <td class="whitespace-nowrap px-2.5 py-2 text-right align-middle font-medium text-slate-800 tabular-nums sm:px-4 sm:py-2.5">
-                      {{ formatCurrency(line.totalAmountPaise) }}
+                      {{ formatCurrency(lineGrossTotalPaise(line)) }}
                     </td>
 
                     <!-- Single-row accumulated group summary + Status + Actions -->
                     @if (lineIdx === 0) {
-                      <!-- Accumulated Order Total -->
+                      <!-- Accumulated Order Total (net after wastage deduction) -->
                       <td
                         [attr.rowspan]="group.lines.length"
+                        data-order-total-cell
                         class="whitespace-nowrap border-l border-slate-100 px-2.5 py-2.5 text-right align-middle tabular-nums sm:px-4 sm:py-3"
                       >
+                        @if (group.wastageDeductionPaise > 0) {
+                          <span class="block text-[10px] text-slate-400 line-through">
+                            {{ formatCurrency(group.grossAmountPaise) }}
+                          </span>
+                        }
                         <span class="font-bold text-slate-900">
                           {{ formatCurrency(group.totalAmountPaise) }}
                         </span>
+                        @if (group.wastageDeductionPaise > 0) {
+                          <span
+                            data-order-wastage-deduction
+                            class="mt-0.5 block text-[10px] font-semibold text-rose-600"
+                          >
+                            Wastage: -{{ formatCurrency(group.wastageDeductionPaise) }}
+                            @if (group.wastageRatePerKgPaise !== null) {
+                              ({{ formatCurrency(group.wastageRatePerKgPaise) }}/kg)
+                            }
+                          </span>
+                        }
                         @if (group.lines.length > 1) {
                           <span class="mt-0.5 block text-[10px] font-medium text-slate-500">
                             @if (quantityUnit() === 'BAGS') {
@@ -750,6 +768,14 @@ export type EditOrderBagLineForm = FormGroup<{
               </div>
             }
 
+            @if (target.wastageDeductionPaise > 0) {
+              <div class="flex items-center justify-between">
+                <dt class="text-rose-600">Wastage Deducted</dt>
+                <dd class="font-semibold text-rose-600 tabular-nums">
+                  -{{ formatCurrency(target.wastageDeductionPaise) }}
+                </dd>
+              </div>
+            }
             <div class="flex items-center justify-between">
               <dt class="text-slate-500">Order Total</dt>
               <dd class="font-bold text-slate-900 tabular-nums">
@@ -962,6 +988,26 @@ export class OrdersTabComponent {
     const first = lines[0];
     const totalBags = lines.reduce((sum, l) => sum + l.bags, 0);
     const originalTotalBags = lines.reduce((sum, l) => sum + l.originalBags, 0);
+    const grossAmountPaise = lines.reduce(
+      (sum, l) => sum + calculateBagTotalPaise(l.bags, l.ratePerKgPaise),
+      0,
+    );
+    const wastageDeductionPaise = lines.reduce(
+      (sum, l) => sum + (l.wastageDeductionPaise ?? 0),
+      0,
+    );
+    const lineIds = new Set(lines.map((l) => l.id));
+    const linkedWastageGrams = this.ledger
+      .wastageEntries()
+      .filter(
+        (w) =>
+          !!w.orderId && lineIds.has(w.orderId) && (w.clientDeductionAmountPaise ?? 0) > 0,
+      )
+      .reduce((sum, w) => sum + w.wastageGrams, 0);
+    const wastageRatePerKgPaise =
+      wastageDeductionPaise > 0 && linkedWastageGrams > 0
+        ? Math.round((wastageDeductionPaise * 1000) / linkedWastageGrams)
+        : null;
     const totalAmountPaise = lines.reduce((sum, l) => sum + l.totalAmountPaise, 0);
     const paidAmountPaise = lines.reduce((sum, l) => sum + l.paidAmountPaise, 0);
     const balanceDuePaise = Math.max(0, totalAmountPaise - paidAmountPaise);
@@ -975,11 +1021,18 @@ export class OrdersTabComponent {
       lines,
       totalBags,
       originalTotalBags,
+      grossAmountPaise,
+      wastageDeductionPaise,
+      wastageRatePerKgPaise,
       totalAmountPaise,
       paidAmountPaise,
       balanceDuePaise,
       overpaymentPaise,
     };
+  }
+
+  lineGrossTotalPaise(line: ClientOrder): number {
+    return calculateBagTotalPaise(line.bags, line.ratePerKgPaise);
   }
 
   private validateEditBagsForm(group: AbstractControl): ValidationErrors | null {

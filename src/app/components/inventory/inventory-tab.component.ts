@@ -21,6 +21,7 @@ import {
   LucideAngularModule,
   Package,
   PackagePlus,
+  Recycle,
   Trash2,
   X,
 } from 'lucide-angular';
@@ -30,6 +31,8 @@ import {
   InventoryGroup,
   PRODUCT_TYPES,
   ProductType,
+  WastageEntry,
+  WastageStatus,
 } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import {
@@ -37,6 +40,7 @@ import {
   calculateBagTotalPaise,
   formatDateShort,
   formatInr,
+  formatKg,
   getTodayIsoDate,
   paiseToRupees,
   rupeesToPaise,
@@ -179,9 +183,18 @@ interface EditInventoryLinePreview {
                 </button>
               }
             </div>
-            <p class="text-xs text-slate-500">
+            <p class="text-xs text-slate-500 tabular-nums">
               Showing {{ groupedInventory().length }} batch(es)
-              ({{ visiblePeriodBags() }} bags • {{ formatCurrency(visiblePeriodCostPaise()) }})
+              ({{ visiblePeriodBags() }} bags •
+              @if (visiblePeriodSourceWastagePaise() > 0) {
+                <span class="line-through text-slate-400">{{ formatCurrency(visiblePeriodCostPaise()) }}</span>
+                <span class="ml-1 font-semibold text-slate-800">{{ formatCurrency(visiblePeriodNetCostPaise()) }}</span>
+                <span class="ml-1 text-emerald-700">
+                  (−{{ formatCurrency(visiblePeriodSourceWastagePaise()) }} source wastage)
+                </span>
+              } @else {
+                {{ formatCurrency(visiblePeriodCostPaise()) }}
+              })
             </p>
           </div>
           <span class="text-xs text-slate-500 tabular-nums">
@@ -436,6 +449,109 @@ interface EditInventoryLinePreview {
                   </td>
                 </tr>
               </tbody>
+            }
+
+            <!-- Source Wastage Deductions & Net Inventory Cost Footer (shows Source Rate only) -->
+            @if (visibleSourceWastageEntries().length > 0) {
+              <tfoot class="border-t-2 border-slate-200 bg-emerald-50/40">
+                @for (w of visibleSourceWastageEntries(); track w.id) {
+                  <tr
+                    [attr.data-inventory-source-wastage-row]="w.id"
+                    class="border-b border-slate-200/80 transition hover:bg-emerald-50/70"
+                  >
+                    <td
+                      class="sticky left-0 z-10 border-r border-slate-200/80 bg-emerald-50 px-2.5 py-2.5 font-medium whitespace-nowrap text-emerald-900 tabular-nums shadow-[2px_0_4px_-2px_rgba(15,23,42,0.06)] sm:px-4 sm:py-2.5"
+                    >
+                      {{ formatDate(w.settledDate || w.date) }}
+                    </td>
+                    <td class="px-1.5 py-2 whitespace-nowrap sm:px-4 sm:py-2.5">
+                      <span
+                        class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 sm:text-xs"
+                      >
+                        <lucide-icon [img]="RecycleIcon" class="h-3 w-3 shrink-0" />
+                        Source Wastage
+                      </span>
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 text-right font-medium text-emerald-900 tabular-nums sm:px-4 sm:py-2.5">
+                      {{ formatWeight(w.wastageGrams) }}
+                    </td>
+                    <td
+                      [attr.data-source-wastage-rate]="w.id"
+                      class="whitespace-nowrap px-2.5 py-2 text-right font-semibold text-emerald-800 tabular-nums sm:px-4 sm:py-2.5"
+                    >
+                      {{ formatCurrency(w.sourceSaleRatePerKgPaise!) }}/kg
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 text-right font-semibold text-emerald-700 tabular-nums sm:px-4 sm:py-2.5">
+                      -{{ formatCurrency(w.deductionAmountPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap border-l border-slate-200/70 px-2.5 py-2 text-right font-bold text-emerald-700 tabular-nums sm:px-4 sm:py-2.5">
+                      -{{ formatCurrency(w.deductionAmountPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 text-right text-slate-400 tabular-nums sm:px-4 sm:py-2.5">
+                      —
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 text-right font-semibold text-emerald-700 tabular-nums sm:px-4 sm:py-2.5">
+                      -{{ formatCurrency(w.deductionAmountPaise) }}
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 sm:px-4 sm:py-2.5">
+                      <span
+                        class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 ring-1 ring-emerald-600/20"
+                      >
+                        <lucide-icon [img]="CheckCircleIcon" class="h-3 w-3" />
+                        SOURCE DED.
+                      </span>
+                    </td>
+                    <td class="whitespace-nowrap px-2.5 py-2 text-right sm:px-4 sm:py-2.5">
+                      <button
+                        type="button"
+                        (click)="ledger.setTab('wastage')"
+                        class="text-xs font-medium text-emerald-700 hover:underline"
+                      >
+                        Wastage →
+                      </button>
+                    </td>
+                  </tr>
+                }
+
+                <!-- Net Inventory Cost Summary Row -->
+                <tr data-inventory-net-total-row class="bg-slate-50 font-semibold">
+                  <td
+                    colspan="4"
+                    class="px-2.5 py-3 text-left text-xs font-semibold text-slate-800 sm:px-4"
+                  >
+                    Net Total Inventory Cost (after Source Wastage)
+                  </td>
+                  <td class="whitespace-nowrap px-2.5 py-3 text-right text-xs text-slate-400 line-through tabular-nums sm:px-4">
+                    {{ formatCurrency(visiblePeriodCostPaise()) }}
+                  </td>
+                  <td
+                    data-inventory-net-cost-cell
+                    class="whitespace-nowrap border-l border-slate-200/70 px-2.5 py-3 text-right tabular-nums sm:px-4"
+                  >
+                    <span class="font-bold text-slate-900">
+                      {{ formatCurrency(visiblePeriodNetCostPaise()) }}
+                    </span>
+                    <span class="mt-0.5 block text-[10px] font-medium text-emerald-700">
+                      Source Ded: -{{ formatCurrency(visiblePeriodSourceWastagePaise()) }}
+                    </span>
+                  </td>
+                  <td class="whitespace-nowrap px-2.5 py-3 text-right font-semibold text-emerald-700 tabular-nums sm:px-4">
+                    {{ formatCurrency(visiblePeriodPaidPaise()) }}
+                  </td>
+                  <td
+                    data-inventory-net-balance-cell
+                    class="whitespace-nowrap px-2.5 py-3 text-right font-bold tabular-nums sm:px-4"
+                    [ngClass]="
+                      visiblePeriodNetBalancePaise() > 0 ? 'text-indigo-700' : 'text-emerald-700'
+                    "
+                  >
+                    {{ formatCurrency(visiblePeriodNetBalancePaise()) }}
+                  </td>
+                  <td colspan="2" class="px-2.5 py-3 text-right text-[11px] font-medium text-slate-500 sm:px-4">
+                    Net Payable to Source
+                  </td>
+                </tr>
+              </tfoot>
             }
           </table>
         </div>
@@ -997,6 +1113,7 @@ export class InventoryTabComponent {
 
   readonly PackageIcon = Package;
   readonly PackagePlusIcon = PackagePlus;
+  readonly RecycleIcon = Recycle;
   readonly CreditCardIcon = CreditCard;
   readonly EditIcon = Edit3;
   readonly AlertTriangleIcon = AlertTriangle;
@@ -1059,6 +1176,30 @@ export class InventoryTabComponent {
 
   readonly visiblePeriodPaidPaise = computed(() =>
     this.visibleEntries().reduce((sum, e) => sum + e.paidAmountPaise, 0),
+  );
+
+  readonly visibleSourceWastageEntries = computed<WastageEntry[]>(() => {
+    if (this.selectedProductFilter() !== 'ALL') return [];
+    return this.ledger
+      .filteredWastageEntries()
+      .filter(
+        (w) =>
+          w.status === WastageStatus.DEDUCTED &&
+          w.sourceSaleRatePerKgPaise !== null &&
+          w.deductionAmountPaise > 0,
+      );
+  });
+
+  readonly visiblePeriodSourceWastagePaise = computed(() =>
+    this.visibleSourceWastageEntries().reduce((sum, w) => sum + w.deductionAmountPaise, 0),
+  );
+
+  readonly visiblePeriodNetCostPaise = computed(
+    () => this.visiblePeriodCostPaise() - this.visiblePeriodSourceWastagePaise(),
+  );
+
+  readonly visiblePeriodNetBalancePaise = computed(
+    () => this.visiblePeriodNetCostPaise() - this.visiblePeriodPaidPaise(),
   );
 
   readonly activePaymentGroup = computed<InventoryGroup | null>(() => {
@@ -1441,6 +1582,10 @@ export class InventoryTabComponent {
 
   formatCurrency(paise: number): string {
     return formatInr(paise);
+  }
+
+  formatWeight(grams: number): string {
+    return formatKg(grams);
   }
 
   formatDate(dateStr: string): string {

@@ -4,6 +4,7 @@ import { PRODUCT_TYPES, PartyType, PaymentMode, ProductType } from '../../models
 import { LEDGER_STORAGE_KEY, MockLedgerService } from '../../services/mock-ledger.service';
 import { getTodayIsoDate } from '../../utils/ledger-math.util';
 import { DashboardComponent } from '../dashboard/dashboard.component';
+import { CollectionTabComponent } from '../collection/collection-tab.component';
 import { AddInventoryModalComponent } from '../inventory/add-inventory-modal.component';
 import { InventoryTabComponent } from '../inventory/inventory-tab.component';
 import { CLIENT_LOCATIONS, PartyFormModalComponent } from '../parties/party-form-modal.component';
@@ -1001,5 +1002,276 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       )
       .reduce((s, p) => s + p.amountPaise, 0);
     expect(batchPaymentSum).toBe(1_350_000);
+  });
+
+  it('provides per-client Edit button in New Client Order dropdown with edit-mode Delete option', async () => {
+    await TestBed.configureTestingModule({
+      imports: [CreateOrderModalComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    const cliA = ledger.saveParty({
+      name: 'Editable Client',
+      type: PartyType.CLIENT,
+      location: 'Yeshwantpura',
+    }).data!;
+    const cliB = ledger.saveParty({
+      name: 'Protected Client',
+      type: PartyType.CLIENT,
+      location: 'Anti Pete',
+    }).data!;
+
+    // Link an order to cliB so deletion is guarded while cliA can be freely deleted
+    ledger.addInventoryEntry({
+      date: '2026-12-10',
+      sourceId: 'src-1',
+      productType: ProductType.RASI,
+      bags: 5,
+      ratePerKgPaise: 5000,
+      paymentMode: PaymentMode.PARTIAL_PAYMENT,
+      paidAmountPaise: 0,
+    });
+    ledger.addClientOrder({
+      date: '2026-12-11',
+      clientId: cliB.id,
+      productType: ProductType.RASI,
+      bags: 1,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.FULL_PAYMENT,
+      paidAmountPaise: 150_000,
+    });
+
+    ledger.openCreateOrderModal();
+    const fixture = TestBed.createComponent(CreateOrderModalComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // In add mode, Delete button must NOT appear
+    comp.openAddClientModal();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-delete-client-btn]')).toBeNull();
+    comp.closePartyModal();
+    fixture.detectChanges();
+
+    // Open client dropdown and click Edit button for cliA
+    comp.toggleClientDropdown();
+    fixture.detectChanges();
+    const editBtnA = el.querySelector(
+      `button[data-edit-client="${cliA.id}"]`,
+    ) as HTMLButtonElement;
+    expect(editBtnA).not.toBeNull();
+    editBtnA.click();
+    fixture.detectChanges();
+
+    expect(comp.showAddClientModal()).toBe(true);
+    expect(comp.editingClient()?.id).toBe(cliA.id);
+    expect(el.textContent).toContain('Edit Client Profile');
+    expect(el.querySelector('[data-delete-client-btn]')).not.toBeNull();
+
+    // Update name via PartyFormModalComponent
+    const partyModal = fixture.debugElement.children
+      .find((de) => de.componentInstance instanceof PartyFormModalComponent)
+      ?.componentInstance as PartyFormModalComponent;
+    partyModal.partyForm.controls.name.setValue('Renamed Client');
+    partyModal.submitParty();
+    fixture.detectChanges();
+
+    expect(comp.showAddClientModal()).toBe(false);
+    expect(ledger.getPartyName(cliA.id)).toBe('Renamed Client');
+    expect(comp.selectedClient()?.id).toBe(cliA.id);
+
+    // Re-open edit mode for cliA and delete via inline confirmation
+    comp.toggleClientDropdown();
+    fixture.detectChanges();
+    (el.querySelector(`button[data-edit-client="${cliA.id}"]`) as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (el.querySelector('[data-delete-client-btn]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('[data-confirm-delete-client-bar]')).not.toBeNull();
+
+    (el.querySelector('[data-confirm-delete-client-btn]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(ledger.clients().some((c) => c.id === cliA.id)).toBe(false);
+    expect(comp.showAddClientModal()).toBe(false);
+    expect(comp.orderForm.controls.clientId.value).toBe(cliB.id);
+
+    // Attempting to delete cliB (which has an order) shows error and keeps client intact
+    comp.openEditClientModal(cliB);
+    fixture.detectChanges();
+    (el.querySelector('[data-delete-client-btn]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (el.querySelector('[data-confirm-delete-client-btn]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(ledger.clients().some((c) => c.id === cliB.id)).toBe(true);
+    expect(el.textContent).toContain('Cannot delete Protected Client');
+  });
+
+  it('shows Wastage strictly by client without product type and updates Log Wastage Order Ref per client', async () => {
+    await TestBed.configureTestingModule({
+      imports: [WastageTabComponent, OrdersTabComponent, CollectionTabComponent, InventoryTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
+
+    const fixture = TestBed.createComponent(WastageTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // Wastage table & filters have NO Product column and NO Product Type filter
+    const headers = Array.from(el.querySelectorAll('thead th')).map((th) =>
+      th.textContent?.trim(),
+    );
+    expect(headers[0]).toBe('Client');
+    expect(headers).not.toContain('Product');
+    expect(el.querySelector('select[aria-label="Filter wastage by product type"]')).toBeNull();
+
+    // Open Log Wastage modal -> Product Type field removed; Order Ref updates per selected client
+    comp.openWastageModal();
+    fixture.detectChanges();
+    expect(el.textContent).not.toContain('Product Type');
+
+    // Select cli-1 (Annapurna Traders: 2 orders in seed -> 12 Oct, 26 & 04 Dec, 26)
+    comp.wastageForm.controls.clientId.setValue('cli-1');
+    comp.onClientChanged();
+    fixture.detectChanges();
+
+    const orderRefOptions1 = Array.from(
+      el.querySelectorAll('select[aria-label="Wastage order reference"] option'),
+    ).map((o) => o.textContent?.trim());
+    expect(orderRefOptions1.length).toBe(3); // "No specific order" + 2 cli-1 orders
+    expect(orderRefOptions1[1]).toContain('04 Dec, 26 Annapurna Traders - 10 bags (₹15,000.00)');
+    expect(orderRefOptions1[2]).toContain('12 Oct, 26 Annapurna Traders - 18 bags (₹25,200.00)');
+    expect(orderRefOptions1.join(' ')).not.toContain('Rasi');
+    expect(orderRefOptions1.join(' ')).not.toContain('Sanna Medium');
+
+    // Select an order ref for cli-1, then switch to cli-2 -> orderId resets and options update to cli-2's order
+    const firstCli1OrderId = comp.clientOrderGroupsForSelectedClient()[0].orderId;
+    comp.wastageForm.controls.orderId.setValue(firstCli1OrderId);
+    comp.wastageForm.controls.clientId.setValue('cli-2');
+    comp.onClientChanged();
+    fixture.detectChanges();
+
+    expect(comp.wastageForm.controls.orderId.value).toBe('');
+    const orderRefOptions2 = Array.from(
+      el.querySelectorAll('select[aria-label="Wastage order reference"] option'),
+    ).map((o) => o.textContent?.trim());
+    expect(orderRefOptions2.length).toBe(3); // "No specific order" + 2 cli-2 orders (09 Dec, 26 & 22 Oct, 26)
+    expect(orderRefOptions2[1]).toContain('09 Dec, 26 Sri Lakshmi Stores - 4 bags (₹6,000.00)');
+    expect(orderRefOptions2[2]).toContain('22 Oct, 26 Sri Lakshmi Stores - 12 bags (₹16,500.00)');
+    expect(orderRefOptions2.join(' ')).not.toContain('04 Dec, 26');
+
+    // Select cli-1's partial order (ord-5: ₹15,000 total, ₹8,000 paid, ₹7,000 due) and apply 10 kg @ ₹50/kg = ₹500 deduction
+    comp.wastageForm.controls.clientId.setValue('cli-1');
+    comp.onClientChanged();
+    fixture.detectChanges();
+    const ord5Id = comp.clientOrderGroupsForSelectedClient()[0].orderId; // ord-5
+    comp.wastageForm.controls.orderId.setValue(ord5Id);
+    comp.onOrderRefChanged();
+    fixture.detectChanges();
+    // Auto-fills order's selling rate (₹60/kg), and allows user to customize it to ₹50/kg
+    expect(comp.wastageForm.controls.wastageRateRupees.value).toBe(60);
+
+    const initialNetInventoryCost = ledger.netInventoryCostPaise();
+    const initialNetSourcePayable = ledger.netSourcePayablePaise();
+
+    comp.wastageForm.patchValue({
+      wastageKg: 10,
+      wastageRateRupees: 50,
+      sourceRateRupees: 26,
+      notes: 'Moisture damage',
+    });
+    fixture.detectChanges();
+    expect(comp.liveClientWastageCostPaise()).toBe(50_000); // 10 kg * ₹50 = ₹500 (client order only)
+    expect(comp.liveSourceDeductionPaise()).toBe(26_000); // 10 kg * ₹26 = ₹260 (inventory cost only)
+    expect(el.querySelector('[data-live-wastage-order-deduction]')?.textContent).toContain(
+      '-₹500.00',
+    );
+    expect(el.querySelector('[data-live-wastage-source-deduction]')?.textContent).toContain(
+      '-₹260.00',
+    );
+
+    comp.submitWastage();
+    fixture.detectChanges();
+
+    expect(comp.showWastageModal()).toBe(false);
+    const newest = ledger.wastageEntries()[0];
+    expect(newest.clientId).toBe('cli-1');
+    expect(newest.orderId).toBe(ord5Id);
+    expect(newest.wastageGrams).toBe(10_000);
+    expect(newest.clientRatePerKgPaise).toBe(5000);
+    expect(newest.clientDeductionAmountPaise).toBe(50_000);
+    expect(newest.sourceSaleRatePerKgPaise).toBe(2600);
+    expect(newest.deductionAmountPaise).toBe(26_000);
+
+    // Client wastage rate is ONLY deducted from linked order ord-5 (₹15,000 -> ₹14,500, balance ₹7,000 -> ₹6,500)
+    const updatedOrd5 = ledger.clientOrders().find((o) => o.id === ord5Id)!;
+    expect(updatedOrd5.wastageDeductionPaise).toBe(50_000);
+    expect(updatedOrd5.totalAmountPaise).toBe(1_450_000);
+    expect(updatedOrd5.balanceDuePaise).toBe(650_000);
+
+    // Source rate is ONLY deducted from total inventory cost & net source payable (-₹260.00, NOT -₹500.00)
+    expect(ledger.netInventoryCostPaise()).toBe(initialNetInventoryCost - 26_000);
+    expect(ledger.netSourcePayablePaise()).toBe(initialNetSourcePayable - 26_000);
+
+    // Orders table shows ONLY client wastage rate (₹50.00/kg) & deduction (-₹500.00), NOT source rate (₹26.00/kg)
+    const ordersFixture = TestBed.createComponent(OrdersTabComponent);
+    ordersFixture.detectChanges();
+    const ordGroupEl = ordersFixture.nativeElement.querySelector(
+      'tbody[data-order-group="cli-1|2026-12-04"]',
+    ) as HTMLElement;
+    expect(ordGroupEl).not.toBeNull();
+    const orderTotalCell = ordGroupEl.querySelector('[data-order-total-cell]') as HTMLElement;
+    expect(orderTotalCell.textContent).toContain('₹15,000.00');
+    expect(orderTotalCell.textContent).toContain('₹14,500.00');
+    expect(orderTotalCell.querySelector('[data-order-wastage-deduction]')?.textContent).toContain(
+      'Wastage: -₹500.00',
+    );
+    expect(orderTotalCell.querySelector('[data-order-wastage-deduction]')?.textContent).toContain(
+      '₹50.00/kg',
+    );
+    expect(orderTotalCell.textContent).not.toContain('₹26.00');
+    expect(orderTotalCell.textContent).not.toContain('₹260.00');
+
+    // Collections table shows ONLY client wastage rate (@ ₹50.00/kg) & deduction (-₹500.00), NOT source rate
+    const collFixture = TestBed.createComponent(CollectionTabComponent);
+    collFixture.detectChanges();
+    const collRows = Array.from(
+      collFixture.nativeElement.querySelectorAll('tbody tr') as NodeListOf<HTMLTableRowElement>,
+    );
+    const cli1Row = collRows.find((r) => r.textContent?.includes('Annapurna Traders'))!;
+    expect(cli1Row).toBeTruthy();
+    const collWastageCell = cli1Row.querySelector('[data-collection-wastage-cell]') as HTMLElement;
+    expect(collWastageCell.textContent).toContain('-₹500.00');
+    expect(collWastageCell.textContent).toContain('₹50.00/kg');
+    expect(collWastageCell.textContent).not.toContain('₹26.00');
+    expect(cli1Row.textContent).toContain('₹39,700.00'); // ₹25,200 + ₹14,500
+    expect(cli1Row.textContent).toContain('₹6,500.00'); // reduced from ₹7,000
+
+    // Inventory table shows ONLY source rate (₹26.00/kg) & source deduction (-₹260.00) on net total inventory cost
+    const invFixture = TestBed.createComponent(InventoryTabComponent);
+    invFixture.detectChanges();
+    const invEl: HTMLElement = invFixture.nativeElement;
+    const sourceWastageRow = invEl.querySelector(
+      `tr[data-inventory-source-wastage-row="${newest.id}"]`,
+    ) as HTMLElement;
+    expect(sourceWastageRow).not.toBeNull();
+    expect(
+      sourceWastageRow.querySelector(`[data-source-wastage-rate="${newest.id}"]`)?.textContent,
+    ).toContain('₹26.00/kg');
+    expect(sourceWastageRow.textContent).toContain('-₹260.00');
+    expect(sourceWastageRow.textContent).not.toContain('₹50.00');
+    expect(sourceWastageRow.textContent).not.toContain('₹500.00');
+    expect(invEl.querySelector('[data-inventory-net-cost-cell]')?.textContent).toContain(
+      '₹1,47,925.75', // ₹1,49,500 - ₹1,314.25 (seed) - ₹260.00
+    );
+    expect(invEl.querySelector('[data-inventory-net-cost-cell]')?.textContent).toContain(
+      'Source Ded: -₹1,574.25',
+    );
   });
 });

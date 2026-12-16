@@ -93,6 +93,13 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     comp.openProductOrders(ProductType.BEST_RASI);
     expect(ledger.activeTab()).toBe('orders');
     expect(ledger.orderProductFilter()).toBe(ProductType.BEST_RASI);
+
+    // Wastage & Source Settlement renders by client rather than product type
+    const wastageByClientEl = el.querySelector('[data-analytics-wastage-by-client]') as HTMLElement;
+    expect(wastageByClientEl).not.toBeNull();
+    expect(wastageByClientEl.textContent).toContain('Annapurna Traders');
+    expect(wastageByClientEl.textContent).not.toContain('Rasi');
+    expect(wastageByClientEl.textContent).not.toContain('Best Rasi');
   });
 
   it('updates Stock Sell-Through by Product when global Month Filter changes', async () => {

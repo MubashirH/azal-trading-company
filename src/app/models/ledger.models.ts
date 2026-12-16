@@ -83,7 +83,8 @@ export interface ClientOrder {
   bags: number; // integer bags (1 bag = 25 kg)
   originalBags: number; // initial bags before any edit-return adjustment
   ratePerKgPaise: number; // integer paise per kg
-  totalAmountPaise: number; // bags * 25 * ratePerKgPaise
+  totalAmountPaise: number; // net total = max(0, bags * 25 * ratePerKgPaise - wastageDeductionPaise)
+  wastageDeductionPaise?: number; // client wastage cost deducted from this order (integer paise)
   paymentMode: PaymentMode;
   paidAmountPaise: number; // integer paise
   balanceDuePaise: number; // max(0, totalAmountPaise - paidAmountPaise)
@@ -110,12 +111,14 @@ export interface WastageEntry {
   date: string; // YYYY-MM-DD
   monthKey: string; // YYYY-MM
   clientId: string;
-  productType: ProductType;
+  productType?: ProductType;
   orderId?: string;
   wastageGrams: number; // integer grams (1 kg = 1000 g)
+  clientRatePerKgPaise?: number | null; // rate/kg credited to client for collected wastage
+  clientDeductionAmountPaise?: number; // integer paise deducted from linked client order
   status: WastageStatus;
   sourceSaleRatePerKgPaise: number | null;
-  deductionAmountPaise: number; // integer paise
+  deductionAmountPaise: number; // integer paise deducted from source payable
   settledDate?: string;
   notes?: string;
   createdAt: string;
@@ -193,7 +196,10 @@ export interface OrderGroup {
   lines: ClientOrder[];
   totalBags: number;
   originalTotalBags: number;
-  totalAmountPaise: number;
+  grossAmountPaise: number; // sum of line bag totals before wastage deductions
+  wastageDeductionPaise: number; // total client wastage cost deducted from this order group
+  wastageRatePerKgPaise: number | null; // effective client wastage rate/kg for this order group
+  totalAmountPaise: number; // net order total after wastage deduction
   paidAmountPaise: number;
   balanceDuePaise: number;
   overpaymentPaise: number;
@@ -259,6 +265,10 @@ export interface ClientSalesAnalytics {
   orderCount: number;
   bagsOrdered: number;
   kgOrdered: number;
+  grossRevenuePaise: number;
+  wastageDeductionPaise: number;
+  wastageDeductedGrams: number;
+  clientWastageRatePerKgPaise: number | null;
   revenuePaise: number;
   paidPaise: number;
   balanceDuePaise: number;

@@ -1059,7 +1059,7 @@ interface DonutSegment {
         </section>
       </div>
 
-      <!-- Section 6: Wastage by Product & Source Payable Settlement -->
+      <!-- Section 6: Wastage by Client & Source Payable Settlement -->
       <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
           <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
             <div class="flex items-center gap-2.5">
@@ -1069,7 +1069,7 @@ interface DonutSegment {
               <div>
                 <h2 class="text-sm font-semibold text-slate-900">Wastage &amp; Source Settlement</h2>
                 <p class="text-xs text-slate-500">
-                  Wastage by product type and source payable reconciliation
+                  Wastage by client and source payable reconciliation
                 </p>
               </div>
             </div>
@@ -1082,31 +1082,34 @@ interface DonutSegment {
             </button>
           </div>
 
-          <div class="mt-4 space-y-3">
-            @for (row of ledger.productSalesAnalytics(); track row.productType) {
+          <div data-analytics-wastage-by-client class="mt-4 space-y-3">
+            @for (row of ledger.clientWastageSummaries(); track row.clientId) {
               <div class="flex items-center justify-between gap-3 text-xs">
                 <span
-                  class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-medium"
-                  [ngClass]="getProductStyle(row.productType).badge"
+                  [title]="row.clientName"
+                  class="w-32 shrink-0 truncate font-medium text-slate-800 sm:w-44"
                 >
-                  <lucide-icon [img]="getProductStyle(row.productType).icon" class="h-3 w-3" />
-                  {{ row.productType }}
+                  {{ row.clientName }}
                 </span>
                 <div class="flex-1">
                   <div class="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                     <div
                       class="h-full rounded-full bg-rose-500"
-                      [style.width.%]="wastageBarPct(row.wastageGrams)"
+                      [style.width.%]="wastageBarPct(row.totalGrams)"
                     ></div>
                   </div>
                 </div>
                 <span class="w-28 text-right font-medium text-slate-800 tabular-nums">
-                  {{ formatWeight(row.wastageGrams) }}
+                  {{ formatWeight(row.totalGrams) }}
                   <span class="block text-[10px] text-emerald-700">
-                    -{{ formatCurrency(row.wastageDeductionPaise, false) }}
+                    -{{ formatCurrency(row.totalDeductionPaise, false) }}
                   </span>
                 </span>
               </div>
+            } @empty {
+              <p class="py-4 text-center text-xs text-slate-400">
+                No client wastage recorded for the selected period.
+              </p>
             }
           </div>
 
@@ -1457,7 +1460,7 @@ export class AnalyticsTabComponent {
   );
 
   readonly maxWastageGrams = computed(() =>
-    Math.max(1, ...this.ledger.productSalesAnalytics().map((r) => r.wastageGrams)),
+    Math.max(1, ...this.ledger.clientWastageSummaries().map((r) => r.totalGrams)),
   );
 
   productBarPct(row: { revenuePaise: number; bagsSold: number; profitPaise: number }): number {

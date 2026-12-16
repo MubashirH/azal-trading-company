@@ -19,6 +19,7 @@ import {
   MapPin,
   PlusCircle,
   Search,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-angular';
@@ -199,23 +200,69 @@ export const CLIENT_LOCATIONS: readonly string[] = [
               <p class="text-xs font-medium text-rose-600">{{ partyError() }}</p>
             }
 
-            <div class="mt-auto flex justify-end gap-2 pt-4">
-              <button
-                type="button"
-                (click)="close()"
-                class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            @if (editingParty() && confirmingDelete()) {
+              <div
+                data-confirm-delete-client-bar
+                class="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/70 p-3 pt-3"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                [disabled]="partyForm.invalid"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-45 sm:text-sm"
+                <p class="text-xs font-medium text-rose-800">
+                  Delete "{{ editingParty()!.name }}"?
+                </p>
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="cancelDeleteParty()"
+                    class="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Keep
+                  </button>
+                  <button
+                    type="button"
+                    data-confirm-delete-client-btn
+                    (click)="confirmDeleteParty()"
+                    class="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-700"
+                  >
+                    <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                    Confirm Delete
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <div
+                class="mt-auto flex flex-wrap items-center gap-2 pt-4"
+                [ngClass]="editingParty() ? 'justify-between' : 'justify-end'"
               >
-                <lucide-icon [img]="editingParty() ? EditIcon : PlusCircleIcon" class="h-4 w-4" />
-                {{ editingParty() ? 'Update Profile' : 'Save Client' }}
-              </button>
-            </div>
+                @if (editingParty()) {
+                  <button
+                    type="button"
+                    data-delete-client-btn
+                    aria-label="Delete client"
+                    (click)="requestDeleteParty()"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                  >
+                    <lucide-icon [img]="TrashIcon" class="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                }
+                <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="close()"
+                    class="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    [disabled]="partyForm.invalid"
+                    class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-45 sm:text-sm"
+                  >
+                    <lucide-icon [img]="editingParty() ? EditIcon : PlusCircleIcon" class="h-4 w-4" />
+                    {{ editingParty() ? 'Update Profile' : 'Save Client' }}
+                  </button>
+                </div>
+              </div>
+            }
           </form>
         </section>
       </div>
@@ -231,11 +278,13 @@ export class PartyFormModalComponent {
 
   readonly closed = output<void>();
   readonly saved = output<Party>();
+  readonly deleted = output<Party>();
 
   readonly CLIENT_LOCATIONS = CLIENT_LOCATIONS;
   readonly UserPlusIcon = UserPlus;
   readonly PlusCircleIcon = PlusCircle;
   readonly EditIcon = Edit3;
+  readonly TrashIcon = Trash2;
   readonly MapPinIcon = MapPin;
   readonly ChevronDownIcon = ChevronDown;
   readonly SearchIcon = Search;
@@ -246,6 +295,7 @@ export class PartyFormModalComponent {
   readonly locationTriggerRef = viewChild<ElementRef<HTMLElement>>('locationTrigger');
 
   readonly partyError = signal<string | null>(null);
+  readonly confirmingDelete = signal<boolean>(false);
   readonly locationDropdownOpen = signal<boolean>(false);
   readonly locationSearch = signal<string>('');
   readonly selectedLocation = signal<string>('');
@@ -280,6 +330,7 @@ export class PartyFormModalComponent {
       }
 
       this.partyError.set(null);
+      this.confirmingDelete.set(false);
       this.locationDropdownOpen.set(false);
       this.locationSearch.set('');
       this.locationDropdownMaxHeightPx.set(null);
@@ -368,7 +419,35 @@ export class PartyFormModalComponent {
     this.locationSearch.set('');
   }
 
+  requestDeleteParty(): void {
+    this.partyError.set(null);
+    this.locationDropdownOpen.set(false);
+    this.confirmingDelete.set(true);
+  }
+
+  cancelDeleteParty(): void {
+    this.confirmingDelete.set(false);
+  }
+
+  confirmDeleteParty(): void {
+    const party = this.editingParty();
+    if (!party) return;
+
+    this.partyError.set(null);
+    const res = this.ledger.deleteParty(party.id);
+    if (!res.ok) {
+      this.confirmingDelete.set(false);
+      this.partyError.set(res.error ?? 'Failed to delete client.');
+      return;
+    }
+
+    this.confirmingDelete.set(false);
+    this.locationDropdownOpen.set(false);
+    this.deleted.emit(party);
+  }
+
   close(): void {
+    this.confirmingDelete.set(false);
     this.locationDropdownOpen.set(false);
     this.closed.emit();
   }

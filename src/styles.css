@@ -242,9 +242,15 @@ html.dark .text-blue-900 {
 }
 
 html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/40,
 html.dark .bg-emerald-50\/50,
 html.dark .bg-emerald-50\/70 {
   background-color: rgba(16, 185, 129, 0.14);
+}
+
+/* Opaque dark emerald for sticky Date cell on source wastage footer rows */
+html.dark td.bg-emerald-50 {
+  background-color: #0d2b24;
 }
 
 html.dark .bg-emerald-100 {
@@ -491,7 +497,8 @@ table thead tr {
 }
 
 table thead th,
-table tbody td {
+table tbody td,
+table tfoot td {
   border-right: 1px solid #cbd5e1;
 }
 
@@ -504,7 +511,8 @@ table thead th:last-child,
 table tbody:not([data-order-group]):not([data-inventory-group]) > tr > td:last-child,
 table tbody[data-order-group] > tr:first-child > td:last-child,
 table tbody[data-inventory-group] > tr:first-child > td:last-child,
-table tbody td[colspan] {
+table tbody td[colspan],
+table tfoot tr > td:last-child {
   border-right-width: 0;
 }
 
@@ -522,7 +530,8 @@ html.dark table thead tr {
 }
 
 html.dark table thead th,
-html.dark table tbody td {
+html.dark table tbody td,
+html.dark table tfoot td {
   border-right-color: #334155;
 }
 
