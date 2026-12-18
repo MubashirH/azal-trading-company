@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   Ellipsis,
   HandCoins,
   LayoutDashboard,
@@ -16,7 +17,9 @@ import {
   Package,
   Recycle,
   RotateCcw,
+  Share,
   ShoppingCart,
+  Smartphone,
   Sun,
   Trash2,
   Wallet,
@@ -24,6 +27,7 @@ import {
 } from 'lucide-angular';
 import { LedgerTab } from '../../models/ledger.models';
 import { MockLedgerService } from '../../services/mock-ledger.service';
+import { PwaInstallService } from '../../services/pwa-install.service';
 import { ThemeService } from '../../services/theme.service';
 import { formatInr, formatMonthKey } from '../../utils/ledger-math.util';
 import { AnalyticsTabComponent } from '../analytics/analytics-tab.component';
@@ -212,6 +216,18 @@ interface NavItem {
               </div>
             </button>
           </div>
+
+          @if (pwa.canShowInstallButton()) {
+            <button
+              type="button"
+              data-install-app-btn
+              (click)="installApp()"
+              class="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+            >
+              <lucide-icon [img]="DownloadIcon" class="h-4 w-4" />
+              Install Phone App
+            </button>
+          }
 
           <div class="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 text-xs">
             <div class="flex items-center justify-between">
@@ -409,13 +425,34 @@ interface NavItem {
                 }
               </button>
             }
+
+            @if (pwa.canShowInstallButton()) {
+              <div class="my-1 border-t border-slate-100 pt-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-install-app-btn
+                  (click)="installApp()"
+                  class="flex w-full items-center gap-2.5 rounded-xl bg-indigo-50/70 px-3 py-2.5 text-left text-indigo-800 transition hover:bg-indigo-100"
+                >
+                  <lucide-icon [img]="SmartphoneIcon" class="h-4 w-4 shrink-0 text-indigo-600" />
+                  <div class="min-w-0">
+                    <p class="truncate text-xs font-semibold">Install Phone App</p>
+                    <p class="truncate text-[10px] text-indigo-600/80">
+                      Add icon to Home Screen
+                    </p>
+                  </div>
+                </button>
+              </div>
+            }
           </div>
         </div>
       }
 
       <!-- Mobile Bottom Navigation (4 primary tabs + More button at end) -->
       <nav
-        class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur-sm md:hidden"
+        data-mobile-bottom-nav
+        class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
       >
         @for (item of navItems; track item.id) {
           <button
@@ -457,6 +494,109 @@ interface NavItem {
           }
         </button>
       </nav>
+
+      <!-- Install App Guide Modal (iOS Add to Home Screen & Manual Browser Install) -->
+      @if (pwa.installGuideOpen()) {
+        <div
+          class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/45 p-4"
+        >
+          <div
+            data-install-guide-modal
+            class="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl sm:p-6"
+          >
+            <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div class="flex items-center gap-3">
+                <img
+                  src="icons/icon-192x192.png"
+                  alt="Mudabbir Ledger App Icon"
+                  class="h-11 w-11 shrink-0 rounded-xl shadow-sm"
+                />
+                <div>
+                  <h3 class="text-base font-semibold text-slate-900">Install Mudabbir Ledger</h3>
+                  <p class="text-xs text-slate-500">
+                    Add to your Home Screen to open like a phone app
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                (click)="pwa.closeInstallGuide()"
+                class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <lucide-icon [img]="XIcon" class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="mt-4 space-y-3 text-xs text-slate-700 sm:text-sm">
+              @if (pwa.isIos()) {
+                <ol class="space-y-2.5">
+                  <li class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                      1
+                    </span>
+                    <div class="min-w-0">
+                      <p class="font-semibold text-slate-900">Tap the Share icon</p>
+                      <p class="mt-0.5 text-xs text-slate-500">
+                        @if (pwa.isIosChrome()) {
+                          Tap the <strong class="text-slate-800">Share</strong> (<lucide-icon [img]="ShareIcon" class="inline h-3.5 w-3.5 text-indigo-600" />) button in the top-right address bar of Chrome.
+                        } @else {
+                          Tap the <strong class="text-slate-800">Share</strong> (<lucide-icon [img]="ShareIcon" class="inline h-3.5 w-3.5 text-indigo-600" />) button at the bottom of Safari.
+                        }
+                      </p>
+                    </div>
+                  </li>
+                  <li class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                      2
+                    </span>
+                    <div class="min-w-0">
+                      <p class="font-semibold text-slate-900">Select "Add to Home Screen"</p>
+                      <p class="mt-0.5 text-xs text-slate-500">
+                        Scroll down the share sheet, tap <strong class="text-slate-800">Add to Home Screen</strong>, then tap <strong class="text-slate-800">Add</strong>.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+              } @else {
+                <ol class="space-y-2.5">
+                  <li class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                      1
+                    </span>
+                    <div class="min-w-0">
+                      <p class="font-semibold text-slate-900">Open Browser Menu</p>
+                      <p class="mt-0.5 text-xs text-slate-500">
+                        Tap the browser menu (<strong class="text-slate-800">⋮</strong>) or install icon in the address bar.
+                      </p>
+                    </div>
+                  </li>
+                  <li class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">
+                      2
+                    </span>
+                    <div class="min-w-0">
+                      <p class="font-semibold text-slate-900">Tap "Install app" or "Add to Home screen"</p>
+                      <p class="mt-0.5 text-xs text-slate-500">
+                        The Mudabbir Ledger icon will appear on your Home Screen and launch full-screen.
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+              }
+            </div>
+
+            <div class="mt-5 flex justify-end">
+              <button
+                type="button"
+                (click)="pwa.closeInstallGuide()"
+                class="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white transition hover:bg-slate-800"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      }
 
       <!-- Clear All Data Confirmation Modal -->
       @if (clearConfirmOpen()) {
@@ -563,6 +703,7 @@ interface NavItem {
 export class AppShellComponent {
   readonly ledger = inject(MockLedgerService);
   readonly themeService = inject(ThemeService);
+  readonly pwa = inject(PwaInstallService);
 
   readonly PackageIcon = Package;
   readonly CalendarIcon = Calendar;
@@ -571,6 +712,9 @@ export class AppShellComponent {
   readonly RotateCcwIcon = RotateCcw;
   readonly WalletIcon = Wallet;
   readonly MoreIcon = Ellipsis;
+  readonly DownloadIcon = Download;
+  readonly SmartphoneIcon = Smartphone;
+  readonly ShareIcon = Share;
   readonly ChevronUpIcon = ChevronUp;
   readonly ChevronDownIcon = ChevronDown;
   readonly CheckCircleIcon = CheckCircle2;
@@ -677,6 +821,11 @@ export class AppShellComponent {
 
   closeMoreMenu(): void {
     this.moreMenuOpen.set(false);
+  }
+
+  installApp(): void {
+    this.moreMenuOpen.set(false);
+    void this.pwa.promptInstall();
   }
 
   openClearConfirm(): void {

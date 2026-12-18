@@ -46,6 +46,18 @@ export class ThemeService {
     const dark = mode === 'dark';
     root.classList.toggle('dark', dark);
     root.style.colorScheme = dark ? 'dark' : 'light';
+
+    const themeColorMeta = this.document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', dark ? '#0b1120' : '#f8fafc');
+    }
+
+    const appleStatusBarMeta = this.document.querySelector(
+      'meta[name="apple-mobile-web-app-status-bar-style"]',
+    );
+    if (appleStatusBarMeta) {
+      appleStatusBarMeta.setAttribute('content', dark ? 'black' : 'default');
+    }
   }
 
   private persistTheme(mode: ThemeMode): void {

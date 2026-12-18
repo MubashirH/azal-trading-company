@@ -590,6 +590,13 @@ export class ExpensesDockComponent implements OnInit {
     });
   }
 
+  private getMobileBottomNavHeight(): number {
+    if (typeof document === 'undefined') return 57;
+    const nav = document.querySelector('nav[data-mobile-bottom-nav]');
+    const h = nav?.getBoundingClientRect().height ?? 0;
+    return h > 0 ? Math.round(h) : 57;
+  }
+
   private computeViewportMetrics(): {
     bottomOffset: number;
     keyboardOpen: boolean;
@@ -599,6 +606,7 @@ export class ExpensesDockComponent implements OnInit {
       return { bottomOffset: 0, keyboardOpen: false, maxExpandedHeight: 420 };
     }
     const isDesktop = window.innerWidth >= 768;
+    const mobileNavHeight = isDesktop ? 0 : this.getMobileBottomNavHeight();
     const vv = window.visualViewport;
     if (vv) {
       const keyboardHeight = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
@@ -610,13 +618,13 @@ export class ExpensesDockComponent implements OnInit {
         };
       }
       return {
-        bottomOffset: isDesktop ? 0 : 57,
+        bottomOffset: mobileNavHeight,
         keyboardOpen: false,
         maxExpandedHeight: Math.max(240, Math.round(vv.height * 0.6)),
       };
     }
     return {
-      bottomOffset: isDesktop ? 0 : 57,
+      bottomOffset: mobileNavHeight,
       keyboardOpen: false,
       maxExpandedHeight: Math.max(240, Math.round(window.innerHeight * 0.6)),
     };
