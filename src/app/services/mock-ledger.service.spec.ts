@@ -173,4 +173,62 @@ describe('MockLedgerService', () => {
       1900000,
     );
   });
+
+  it('calculates remaining stock cost per product and total using FIFO across purchase batches', () => {
+    // Empty state -> all 0
+    expect(service.remainingStockCostPaise()).toBe(0);
+    expect(service.remainingStockCostByProduct()[ProductType.RASI]).toBe(0);
+
+    // Seed dataset:
+    // RASI: 25b @ ₹48 (Oct) + 30b @ ₹50 (Nov), 38b sold -> 17b left from Nov @ ₹50 = ₹21,250 (2,125,000p)
+    // SANNA_MEDIUM: 30b @ ₹52 (Dec), 14b sold -> 16b left @ ₹52 = ₹20,800 (2,080,000p)
+    // MEDIUM: 15b @ ₹48 (Oct), 12b sold -> 3b left @ ₹48 = ₹3,600 (360,000p)
+    // BEST_RASI: 20b @ ₹50 (Nov), 15b sold -> 5b left @ ₹50 = ₹6,250 (625,000p)
+    // Total = ₹51,900 (5,190,000p)
+    service.resetMockData(false);
+    expect(service.remainingStockCostByProduct()).toEqual({
+      [ProductType.RASI]: 2_125_000,
+      [ProductType.SANNA_MEDIUM]: 2_080_000,
+      [ProductType.MEDIUM]: 360_000,
+      [ProductType.BEST_RASI]: 625_000,
+    });
+    expect(service.remainingStockCostPaise()).toBe(5_190_000);
+
+    // Multi-batch split check on fresh data:
+    // Buy 10b Rasi @ ₹48/kg on Day 1, 10b Rasi @ ₹52/kg on Day 2, sell 6b
+    // Remaining 14b = 10b @ ₹52 (₹13,000) + 4b @ ₹48 (₹4,800) = ₹17,800 (1,780,000p)
+    service.clearAllData(false);
+    const client = service.saveParty({ name: 'Test Buyer', type: PartyType.CLIENT }).data!;
+    service.addInventoryEntry({
+      date: '2026-12-01',
+      sourceId: 'src-1',
+      productType: ProductType.RASI,
+      bags: 10,
+      ratePerKgPaise: 4800,
+      paymentMode: PaymentMode.FULL_PAYMENT,
+      paidAmountPaise: 1_200_000,
+    });
+    service.addInventoryEntry({
+      date: '2026-12-05',
+      sourceId: 'src-1',
+      productType: ProductType.RASI,
+      bags: 10,
+      ratePerKgPaise: 5200,
+      paymentMode: PaymentMode.FULL_PAYMENT,
+      paidAmountPaise: 1_300_000,
+    });
+    service.addClientOrder({
+      date: '2026-12-06',
+      clientId: client.id,
+      productType: ProductType.RASI,
+      bags: 6,
+      ratePerKgPaise: 6000,
+      paymentMode: PaymentMode.FULL_PAYMENT,
+      paidAmountPaise: 900_000,
+    });
+
+    expect(service.stockBagsByProduct()[ProductType.RASI]).toBe(14);
+    expect(service.remainingStockCostByProduct()[ProductType.RASI]).toBe(1_780_000);
+    expect(service.remainingStockCostPaise()).toBe(1_780_000);
+  });
 });

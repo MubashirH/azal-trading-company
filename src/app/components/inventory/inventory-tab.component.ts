@@ -86,11 +86,20 @@ interface EditInventoryLinePreview {
           <h1 class="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">
             Bag Inventory Ledger
           </h1>
-          <p class="text-xs text-slate-500 tabular-nums sm:text-sm">
-            Total Stock on Hand:
-            <span class="font-semibold text-slate-800">{{ ledger.stockOnHandBags() }} bags</span>
-            ({{ ledger.stockOnHandKg() | number }} kg)
-          </p>
+          <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 tabular-nums sm:text-sm">
+            <span>
+              Total Stock on Hand:
+              <span class="font-semibold text-slate-800">{{ ledger.stockOnHandBags() }} bags</span>
+              ({{ ledger.stockOnHandKg() | number }} kg)
+            </span>
+            <span class="text-slate-300" aria-hidden="true">•</span>
+            <span data-total-remaining-stock-cost>
+              Remaining Stock Cost:
+              <span class="font-semibold text-emerald-700">
+                {{ formatCurrency(ledger.remainingStockCostPaise(), false) }}
+              </span>
+            </span>
+          </div>
         </div>
 
         <button
@@ -155,7 +164,20 @@ interface EditInventoryLinePreview {
             </div>
 
             <div
-              class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums sm:mt-4 sm:pt-3 sm:text-xs"
+              [attr.data-inventory-kpi-cost]="kpi.productType"
+              class="mt-2.5 flex items-baseline justify-between gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 tabular-nums sm:mt-3"
+            >
+              <span class="text-[11px] font-medium text-slate-500">Stock Cost</span>
+              <span
+                class="text-xs font-bold sm:text-sm"
+                [ngClass]="kpi.stockBags > 0 ? 'text-slate-900' : 'text-slate-400'"
+              >
+                {{ formatCurrency(kpi.stockCostPaise, false) }}
+              </span>
+            </div>
+
+            <div
+              class="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 tabular-nums sm:mt-3 sm:pt-3 sm:text-xs"
             >
               <span>In: {{ kpi.purchasedBags }}b</span>
               <span>Out: {{ kpi.orderedBags }}b</span>
@@ -1136,11 +1158,13 @@ export class InventoryTabComponent {
 
   readonly productStockKpis = computed(() => {
     const stockMap = this.ledger.stockBagsByProduct();
+    const costMap = this.ledger.remainingStockCostByProduct();
     const orderedMap = this.ledger.orderedBagsByProduct();
     const allInventory = this.ledger.inventoryEntries();
 
     return PRODUCT_TYPES.map((productType) => {
       const stockBags = stockMap[productType] ?? 0;
+      const stockCostPaise = costMap[productType] ?? 0;
       const orderedBags = orderedMap[productType] ?? 0;
       const purchasedBags = allInventory
         .filter((e) => e.productType === productType)
@@ -1150,6 +1174,7 @@ export class InventoryTabComponent {
         productType,
         stockBags,
         stockKg: bagsToKg(stockBags),
+        stockCostPaise,
         purchasedBags,
         orderedBags,
       };
@@ -1580,8 +1605,8 @@ export class InventoryTabComponent {
     return bagsToKg(bags);
   }
 
-  formatCurrency(paise: number): string {
-    return formatInr(paise);
+  formatCurrency(paise: number, showDecimals = true): string {
+    return formatInr(paise, showDecimals);
   }
 
   formatWeight(grams: number): string {

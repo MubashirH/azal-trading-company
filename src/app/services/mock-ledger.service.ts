@@ -223,6 +223,57 @@ export class MockLedgerService {
     })),
   );
 
+  /**
+   * FIFO purchase cost (in integer paise) of remaining stock bags on hand per product.
+   * Oldest purchased bags are consumed first, so remaining bags reflect the most recent
+   * purchase batches for each product.
+   */
+  readonly remainingStockCostByProduct = computed<Record<ProductType, number>>(() => {
+    const stockByProduct = this.stockBagsByProduct();
+    const entries = this.inventoryEntries();
+    const costs: Record<ProductType, number> = {
+      [ProductType.RASI]: 0,
+      [ProductType.SANNA_MEDIUM]: 0,
+      [ProductType.MEDIUM]: 0,
+      [ProductType.BEST_RASI]: 0,
+    };
+
+    for (const productType of PRODUCT_TYPES) {
+      let remainingBags = Math.max(0, stockByProduct[productType] ?? 0);
+      if (remainingBags === 0) {
+        costs[productType] = 0;
+        continue;
+      }
+
+      const productBatchesNewestFirst = entries
+        .filter((e) => e.productType === productType && e.bags > 0)
+        .sort((a, b) => {
+          const dateDiff = b.date.localeCompare(a.date);
+          if (dateDiff !== 0) return dateDiff;
+          const createdDiff = b.createdAt.localeCompare(a.createdAt);
+          if (createdDiff !== 0) return createdDiff;
+          return b.id.localeCompare(a.id);
+        });
+
+      let costPaise = 0;
+      for (const batch of productBatchesNewestFirst) {
+        if (remainingBags <= 0) break;
+        const takeBags = Math.min(remainingBags, batch.bags);
+        costPaise += calculateBagTotalPaise(takeBags, batch.ratePerKgPaise);
+        remainingBags -= takeBags;
+      }
+
+      costs[productType] = costPaise;
+    }
+
+    return costs;
+  });
+
+  readonly remainingStockCostPaise = computed<number>(() => {
+    const byProduct = this.remainingStockCostByProduct();
+    return PRODUCT_TYPES.reduce((sum, pt) => sum + (byProduct[pt] ?? 0), 0);
+  });
+
   // ---------- Cumulative Source Payable & Deductions ----------
 
   readonly totalInventoryCostPaise = computed<number>(() =>
