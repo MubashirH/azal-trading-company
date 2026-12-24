@@ -1274,4 +1274,57 @@ describe('Modal-gated forms, Dashboard New Order & Client Orders table', () => {
       'Source Ded: -₹1,574.25',
     );
   });
+
+  it('allows editing both rate per kg and bags on client orders with validation and recalculation', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OrdersTabComponent],
+    }).compileComponents();
+
+    const ledger = TestBed.inject(MockLedgerService);
+    ledger.resetMockData(false);
+
+    const fixture = TestBed.createComponent(OrdersTabComponent);
+    fixture.detectChanges();
+    const comp = fixture.componentInstance;
+    const el: HTMLElement = fixture.nativeElement;
+
+    // Seed order ord-5: cli-1 on 2026-12-04, Sanna Medium 10 bags @ ₹60/kg = ₹15,000, paid ₹8,000, due ₹7,000
+    const targetGroup = comp.filteredOrderGroups().find((g) => g.groupKey === 'cli-1|2026-12-04')!;
+    comp.openEditBagsModal(targetGroup);
+    fixture.detectChanges();
+
+    const bagsInput = el.querySelector('input[aria-label="Sanna Medium new bags"]');
+    const rateInput = el.querySelector('input[aria-label="Sanna Medium new rate per kg"]');
+    expect(bagsInput).not.toBeNull();
+    expect(rateInput).not.toBeNull();
+    expect(comp.editLineControls[0].controls.newRatePerKgRupees.value).toBe(60);
+
+    // Invalid rate (0) should block submission
+    comp.editLineControls[0].controls.newRatePerKgRupees.setValue(0);
+    fixture.detectChanges();
+    expect(comp.editBagsForm.invalid).toBe(true);
+    expect(comp.editBagsForm.hasError('invalidRate')).toBe(true);
+
+    // Edit BOTH bags (10 -> 8) and rate (₹60 -> ₹65.50/kg):
+    // 8 * 25 * 65.50 = ₹13,100.00 (1,310,000p), paid = ₹8,000 (800,000p) -> due = ₹5,100 (510,000p)
+    comp.editLineControls[0].controls.newBags.setValue(8);
+    comp.editLineControls[0].controls.newRatePerKgRupees.setValue(65.5);
+    fixture.detectChanges();
+
+    expect(comp.editBagsForm.valid).toBe(true);
+    expect(comp.editPreview()?.newTotalBags).toBe(8);
+    expect(comp.editPreview()?.newGrandTotalPaise).toBe(1_310_000);
+    expect(comp.editPreview()?.newBalanceDuePaise).toBe(510_000);
+
+    comp.submitEditBags();
+    fixture.detectChanges();
+
+    expect(comp.editingGroup()).toBeNull();
+    const updated = ledger.clientOrders().find((o) => o.id === 'ord-5')!;
+    expect(updated.bags).toBe(8);
+    expect(updated.ratePerKgPaise).toBe(6550);
+    expect(updated.totalAmountPaise).toBe(1_310_000);
+    expect(updated.balanceDuePaise).toBe(510_000);
+    expect(updated.overpaymentPaise).toBe(0);
+  });
 });

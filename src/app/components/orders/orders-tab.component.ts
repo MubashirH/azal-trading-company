@@ -39,6 +39,8 @@ import {
   formatDateShort,
   formatInr,
   getTodayIsoDate,
+  paiseToRupees,
+  rupeesToPaise,
 } from '../../utils/ledger-math.util';
 import { productStyle } from '../../utils/product-style.util';
 import { CreateOrderModalComponent } from './create-order-modal.component';
@@ -51,6 +53,7 @@ export type EditOrderBagLineForm = FormGroup<{
   ratePerKgPaise: FormControl<number>;
   previousBags: FormControl<number>;
   newBags: FormControl<number | null>;
+  newRatePerKgRupees: FormControl<number | null>;
 }>;
 
 @Component({
@@ -416,7 +419,7 @@ export type EditOrderBagLineForm = FormGroup<{
                             class="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
                           >
                             <lucide-icon [img]="EditIcon" class="h-3.5 w-3.5 text-amber-600" />
-                            Edit Bags
+                            Edit
                           </button>
 
                           <button
@@ -463,7 +466,7 @@ export type EditOrderBagLineForm = FormGroup<{
           <div class="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 class="text-base font-semibold text-slate-900">
-                Edit Order Bags — {{ ledger.getPartyName(targetGroup.clientId) }}
+                Edit Order — {{ ledger.getPartyName(targetGroup.clientId) }}
               </h3>
               <p class="text-xs text-slate-500">
                 Order {{ formatDate(targetGroup.date) }} • {{ targetGroup.lines.length }}
@@ -486,11 +489,11 @@ export type EditOrderBagLineForm = FormGroup<{
             <div formArrayName="lines" class="space-y-2.5">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold text-slate-800">
-                  Product Bags in This Order
+                  Products — Bags &amp; Rate (₹ per kg)
                 </span>
                 @if (editLineControls.length > 1) {
                   <span class="text-[11px] text-slate-500">
-                    Set to 0 to remove a product line (min 1 bag total)
+                    Set bags to 0 to remove a product line (min 1 bag total)
                   </span>
                 }
               </div>
@@ -538,6 +541,8 @@ export type EditOrderBagLineForm = FormGroup<{
                           <p class="text-[11px] font-medium text-indigo-700">
                             {{ linePreview.bagsDelta * -1 }} added
                           </p>
+                        } @else if (linePreview.ratePerKgPaise !== linePreview.previousRatePerKgPaise) {
+                          <p class="text-[11px] font-medium text-amber-700">Rate updated</p>
                         } @else {
                           <p class="text-[11px] text-slate-400">No change</p>
                         }
@@ -545,23 +550,44 @@ export type EditOrderBagLineForm = FormGroup<{
                     }
                   </div>
 
-                  <div class="mt-2.5">
-                    <label
-                      [attr.for]="'edit-bags-' + i"
-                      class="mb-1 block text-[11px] font-medium text-slate-700"
-                    >
-                      New Bags (min {{ editLineControls.length === 1 ? 1 : 0 }}, max {{ maxAllowed }})
-                    </label>
-                    <input
-                      [id]="'edit-bags-' + i"
-                      type="number"
-                      [min]="editLineControls.length === 1 ? 1 : 0"
-                      step="1"
-                      inputmode="numeric"
-                      formControlName="newBags"
-                      [attr.aria-label]="pt + ' new bags'"
-                      class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-                    />
+                  <div class="mt-2.5 grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        [attr.for]="'edit-bags-' + i"
+                        class="mb-1 block text-[11px] font-medium text-slate-700"
+                      >
+                        Bags (min {{ editLineControls.length === 1 ? 1 : 0 }}, max {{ maxAllowed }})
+                      </label>
+                      <input
+                        [id]="'edit-bags-' + i"
+                        type="number"
+                        [min]="editLineControls.length === 1 ? 1 : 0"
+                        step="1"
+                        inputmode="numeric"
+                        formControlName="newBags"
+                        [attr.aria-label]="pt + ' new bags'"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        [attr.for]="'edit-rate-' + i"
+                        class="mb-1 block text-[11px] font-medium text-slate-700"
+                      >
+                        Rate (₹/kg)
+                      </label>
+                      <input
+                        [id]="'edit-rate-' + i"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        inputmode="decimal"
+                        formControlName="newRatePerKgRupees"
+                        [attr.aria-label]="pt + ' new rate per kg'"
+                        class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
               }
@@ -576,6 +602,12 @@ export type EditOrderBagLineForm = FormGroup<{
               <p class="text-xs font-medium text-rose-600">
                 Requested bag increase exceeds available stock for:
                 {{ editBagsForm.getError('exceedsStock').join(', ') }}.
+              </p>
+            }
+            @if (editBagsForm.hasError('invalidRate')) {
+              <p class="text-xs font-medium text-rose-600">
+                Enter a valid rate (₹/kg) greater than ₹0.00 for:
+                {{ editBagsForm.getError('invalidRate').join(', ') }}.
               </p>
             }
 
@@ -672,7 +704,7 @@ export type EditOrderBagLineForm = FormGroup<{
                 [disabled]="editBagsForm.invalid"
                 class="rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-45"
               >
-                Save Bag Adjustment
+                Save Changes
               </button>
             </div>
           </form>
@@ -907,6 +939,7 @@ export class OrdersTabComponent {
       .map((l) => ({
         orderId: l.orderId,
         newBags: Math.max(0, Math.trunc(Number(l.newBags) || 0)),
+        newRatePerKgPaise: rupeesToPaise(l.newRatePerKgRupees),
       }));
 
     if (updates.length === 0) return null;
@@ -1043,6 +1076,7 @@ export class OrdersTabComponent {
     const errors: ValidationErrors = {};
     let totalNewBags = 0;
     const additionalByProduct = new Map<ProductType, number>();
+    const invalidRateProducts: ProductType[] = [];
 
     for (const line of raw) {
       const val = line.newBags;
@@ -1058,6 +1092,9 @@ export class OrdersTabComponent {
       if (raw.length === 1 && n < 1) {
         errors['zeroTotalBags'] = true;
       }
+      if (n > 0 && rupeesToPaise(line.newRatePerKgRupees) <= 0) {
+        invalidRateProducts.push(line.productType);
+      }
       totalNewBags += n;
       const delta = n - line.previousBags;
       additionalByProduct.set(
@@ -1068,6 +1105,10 @@ export class OrdersTabComponent {
 
     if (totalNewBags < 1) {
       errors['zeroTotalBags'] = true;
+    }
+
+    if (invalidRateProducts.length > 0) {
+      errors['invalidRate'] = invalidRateProducts;
     }
 
     const exceedingProducts: ProductType[] = [];
@@ -1113,6 +1154,10 @@ export class OrdersTabComponent {
               Validators.min(group.lines.length === 1 ? 1 : 0),
               Validators.pattern(/^\d+$/),
             ]),
+            newRatePerKgRupees: this.fb.control<number | null>(
+              paiseToRupees(line.ratePerKgPaise),
+              [Validators.min(0)],
+            ),
           }),
           { emitEvent: false },
         );
@@ -1141,6 +1186,7 @@ export class OrdersTabComponent {
       updates: v.lines.map((l) => ({
         orderId: l.orderId,
         newBags: Math.trunc(Number(l.newBags) || 0),
+        newRatePerKgPaise: rupeesToPaise(l.newRatePerKgRupees),
       })),
       notes: v.notes ?? undefined,
     });

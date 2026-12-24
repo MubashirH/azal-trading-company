@@ -141,10 +141,7 @@ interface ProductLinePreview {
                   >
                     <!-- Search Input -->
                     <div class="relative border-b border-slate-100 p-2">
-                      <lucide-icon
-                        [img]="SearchIcon"
-                        class="pointer-events-none absolute top-1/2 left-4 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-                      />
+                      
                       <input
                         type="text"
                         [ngModel]="clientSearch()"
@@ -574,6 +571,7 @@ export class CreateOrderModalComponent {
       [ProductType.SANNA_MEDIUM]: null,
       [ProductType.MEDIUM]: null,
       [ProductType.BEST_RASI]: null,
+      [ProductType.GOLI]: null,
     };
     for (const pt of PRODUCT_TYPES) {
       const latest = entries

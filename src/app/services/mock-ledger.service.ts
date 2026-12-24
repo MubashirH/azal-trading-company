@@ -192,6 +192,7 @@ export class MockLedgerService {
       [ProductType.SANNA_MEDIUM]: 0,
       [ProductType.MEDIUM]: 0,
       [ProductType.BEST_RASI]: 0,
+      [ProductType.GOLI]: 0,
     };
     for (const order of this.clientOrders()) {
       counts[order.productType] = (counts[order.productType] ?? 0) + order.bags;
@@ -205,6 +206,7 @@ export class MockLedgerService {
       [ProductType.SANNA_MEDIUM]: 0,
       [ProductType.MEDIUM]: 0,
       [ProductType.BEST_RASI]: 0,
+      [ProductType.GOLI]: 0,
     };
     for (const entry of this.inventoryEntries()) {
       counts[entry.productType] = (counts[entry.productType] ?? 0) + entry.bags;
@@ -236,6 +238,7 @@ export class MockLedgerService {
       [ProductType.SANNA_MEDIUM]: 0,
       [ProductType.MEDIUM]: 0,
       [ProductType.BEST_RASI]: 0,
+      [ProductType.GOLI]: 0,
     };
 
     for (const productType of PRODUCT_TYPES) {
@@ -1569,12 +1572,20 @@ export class MockLedgerService {
     return { ok: true };
   }
 
-  previewOrderBagEdit(orderId: string, newBagsInput: number): BagEditPreview | null {
+  previewOrderBagEdit(
+    orderId: string,
+    newBagsInput: number,
+    newRatePerKgPaise?: number,
+  ): BagEditPreview | null {
     const order = this.clientOrders().find((o) => o.id === orderId);
     if (!order) return null;
 
     const newBags = Math.max(0, Math.trunc(newBagsInput || 0));
-    const grossTotalPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const effectiveRatePaise =
+      newRatePerKgPaise !== undefined
+        ? Math.max(0, Math.trunc(newRatePerKgPaise || 0))
+        : order.ratePerKgPaise;
+    const grossTotalPaise = calculateBagTotalPaise(newBags, effectiveRatePaise);
     const appliedWastagePaise = Math.min(order.wastageDeductionPaise ?? 0, grossTotalPaise);
     const newTotalAmountPaise = grossTotalPaise - appliedWastagePaise;
     const newBalanceDuePaise = Math.max(0, newTotalAmountPaise - order.paidAmountPaise);
@@ -1594,6 +1605,7 @@ export class MockLedgerService {
   editClientOrderBags(input: {
     orderId: string;
     newBags: number;
+    newRatePerKgPaise?: number;
     notes?: string;
   }): ActionResult<BagEditPreview> {
     const order = this.clientOrders().find((o) => o.id === input.orderId);
@@ -1606,6 +1618,17 @@ export class MockLedgerService {
       return { ok: false, error: 'Order must keep at least 1 bag.' };
     }
 
+    const effectiveRatePaise =
+      input.newRatePerKgPaise !== undefined
+        ? Math.trunc(input.newRatePerKgPaise)
+        : order.ratePerKgPaise;
+    if (effectiveRatePaise <= 0) {
+      return {
+        ok: false,
+        error: `Rate per kg for ${order.productType} must be greater than ₹0.00.`,
+      };
+    }
+
     const additionalBagsNeeded = newBags - order.bags;
     const availableForProduct = this.getProductStockBags(order.productType);
     if (additionalBagsNeeded > availableForProduct) {
@@ -1615,13 +1638,13 @@ export class MockLedgerService {
       };
     }
 
-    const preview = this.previewOrderBagEdit(order.id, newBags);
+    const preview = this.previewOrderBagEdit(order.id, newBags, effectiveRatePaise);
     if (!preview) {
       return { ok: false, error: 'Unable to calculate order adjustment.' };
     }
 
     const now = new Date().toISOString();
-    const newGrossTotalPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+    const newGrossTotalPaise = calculateBagTotalPaise(newBags, effectiveRatePaise);
     const appliedWastagePaise = Math.min(order.wastageDeductionPaise ?? 0, newGrossTotalPaise);
     this.clientOrders.update((list) =>
       list.map((o) =>
@@ -1629,6 +1652,7 @@ export class MockLedgerService {
           ? {
               ...o,
               bags: newBags,
+              ratePerKgPaise: effectiveRatePaise,
               wastageDeductionPaise: appliedWastagePaise > 0 ? appliedWastagePaise : undefined,
               totalAmountPaise: preview.newTotalAmountPaise,
               balanceDuePaise: preview.newBalanceDuePaise,
@@ -1641,24 +1665,30 @@ export class MockLedgerService {
     );
 
     this.persistState();
+    const creditMsg =
+      preview.overpaymentPaise > 0 ? ' Overpayment credit flagged on order.' : '';
     if (preview.bagsDelta > 0) {
-      const creditMsg =
-        preview.overpaymentPaise > 0
-          ? ' Overpayment credit flagged on order.'
-          : '';
       this.showToast(
         `Returned ${preview.bagsDelta} bag(s) to stock (${order.bags} → ${newBags}).${creditMsg}`,
         preview.overpaymentPaise > 0 ? 'warning' : 'success',
       );
     } else if (preview.bagsDelta < 0) {
-      this.showToast(`Updated order bags (${order.bags} → ${newBags}).`);
+      this.showToast(
+        `Updated order bags (${order.bags} → ${newBags}).${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
+      );
+    } else if (effectiveRatePaise !== order.ratePerKgPaise) {
+      this.showToast(
+        `Updated order rate.${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
+      );
     }
 
     return { ok: true, data: preview };
   }
 
   previewOrderGroupBagEdit(
-    updates: { orderId: string; newBags: number }[],
+    updates: { orderId: string; newBags: number; newRatePerKgPaise?: number }[],
   ): GroupBagEditPreview | null {
     if (updates.length === 0) return null;
 
@@ -1671,13 +1701,18 @@ export class MockLedgerService {
       const order = orderMap.get(u.orderId);
       if (!order) return null;
       const newBags = Math.max(0, Math.trunc(u.newBags || 0));
-      const newTotalAmountPaise = calculateBagTotalPaise(newBags, order.ratePerKgPaise);
+      const effectiveRatePaise =
+        u.newRatePerKgPaise !== undefined
+          ? Math.max(0, Math.trunc(u.newRatePerKgPaise || 0))
+          : order.ratePerKgPaise;
+      const newTotalAmountPaise = calculateBagTotalPaise(newBags, effectiveRatePaise);
       totalPaidPaise += order.paidAmountPaise;
       totalExistingWastagePaise += order.wastageDeductionPaise ?? 0;
       lines.push({
         orderId: order.id,
         productType: order.productType,
-        ratePerKgPaise: order.ratePerKgPaise,
+        previousRatePerKgPaise: order.ratePerKgPaise,
+        ratePerKgPaise: effectiveRatePaise,
         previousBags: order.bags,
         newBags,
         bagsDelta: order.bags - newBags,
@@ -1706,7 +1741,7 @@ export class MockLedgerService {
   }
 
   editClientOrderGroupBags(input: {
-    updates: { orderId: string; newBags: number }[];
+    updates: { orderId: string; newBags: number; newRatePerKgPaise?: number }[];
     notes?: string;
   }): ActionResult<GroupBagEditPreview> {
     if (input.updates.length === 0) {
@@ -1714,7 +1749,7 @@ export class MockLedgerService {
     }
 
     const orderMap = new Map(this.clientOrders().map((o) => [o.id, o]));
-    const resolved: { order: ClientOrder; newBags: number }[] = [];
+    const resolved: { order: ClientOrder; newBags: number; newRatePerKgPaise: number }[] = [];
 
     for (const u of input.updates) {
       const order = orderMap.get(u.orderId);
@@ -1724,7 +1759,18 @@ export class MockLedgerService {
       if (!Number.isFinite(u.newBags) || !Number.isInteger(u.newBags) || u.newBags < 0) {
         return { ok: false, error: `Invalid bag count for ${order.productType}.` };
       }
-      resolved.push({ order, newBags: Math.trunc(u.newBags) });
+      const newBags = Math.trunc(u.newBags);
+      const effectiveRatePaise =
+        u.newRatePerKgPaise !== undefined
+          ? Math.trunc(u.newRatePerKgPaise)
+          : order.ratePerKgPaise;
+      if (newBags > 0 && effectiveRatePaise <= 0) {
+        return {
+          ok: false,
+          error: `Rate per kg for ${order.productType} must be greater than ₹0.00.`,
+        };
+      }
+      resolved.push({ order, newBags, newRatePerKgPaise: effectiveRatePaise });
     }
 
     const totalNewBags = resolved.reduce((sum, r) => sum + r.newBags, 0);
@@ -1755,7 +1801,11 @@ export class MockLedgerService {
     }
 
     const preview = this.previewOrderGroupBagEdit(
-      resolved.map((r) => ({ orderId: r.order.id, newBags: r.newBags })),
+      resolved.map((r) => ({
+        orderId: r.order.id,
+        newBags: r.newBags,
+        newRatePerKgPaise: r.newRatePerKgPaise,
+      })),
     );
     if (!preview) {
       return { ok: false, error: 'Unable to calculate order adjustment.' };
@@ -1772,7 +1822,7 @@ export class MockLedgerService {
     const updatedById = new Map<string, ClientOrder>();
 
     surviving.forEach((item, idx) => {
-      const grossLineTotal = calculateBagTotalPaise(item.newBags, item.order.ratePerKgPaise);
+      const grossLineTotal = calculateBagTotalPaise(item.newBags, item.newRatePerKgPaise);
       const lineWastage = Math.min(remainingWastage, grossLineTotal);
       remainingWastage -= lineWastage;
       const newTotal = grossLineTotal - lineWastage;
@@ -1795,6 +1845,7 @@ export class MockLedgerService {
       updatedById.set(item.order.id, {
         ...item.order,
         bags: item.newBags,
+        ratePerKgPaise: item.newRatePerKgPaise,
         wastageDeductionPaise: lineWastage > 0 ? lineWastage : undefined,
         totalAmountPaise: newTotal,
         paidAmountPaise: linePaid,
@@ -1827,19 +1878,23 @@ export class MockLedgerService {
     }
 
     this.persistState();
+    const creditMsg =
+      preview.overpaymentPaise > 0 ? ' Overpayment credit flagged on order.' : '';
     if (preview.totalBagsDelta > 0) {
-      const creditMsg =
-        preview.overpaymentPaise > 0 ? ' Overpayment credit flagged on order.' : '';
       this.showToast(
         `Returned ${preview.totalBagsDelta} bag(s) to stock (${preview.previousTotalBags} → ${preview.newTotalBags}).${creditMsg}`,
         preview.overpaymentPaise > 0 ? 'warning' : 'success',
       );
     } else if (preview.totalBagsDelta < 0) {
       this.showToast(
-        `Updated order bags (${preview.previousTotalBags} → ${preview.newTotalBags}).`,
+        `Updated order bags (${preview.previousTotalBags} → ${preview.newTotalBags}).${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
       );
     } else {
-      this.showToast('Updated order bag allocation.');
+      this.showToast(
+        `Updated order details.${creditMsg}`,
+        preview.overpaymentPaise > 0 ? 'warning' : 'success',
+      );
     }
 
     return { ok: true, data: preview };

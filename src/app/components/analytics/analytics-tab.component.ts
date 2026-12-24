@@ -201,8 +201,8 @@ interface DonutSegment {
                 Sales vs Product Types
               </h2>
               <p class="text-xs text-slate-500">
-                Compare revenue, bag volume, and profit across Rasi, Sanna Medium, Medium, and Best
-                Rasi
+                Compare revenue, bag volume, and profit across Rasi, Sanna Medium, Medium, Best
+                Rasi, and Goli
               </p>
             </div>
           </div>

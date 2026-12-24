@@ -1,4 +1,4 @@
-import { Boxes, Coins, Crown, Fuel, Layers, Users, Wheat } from 'lucide-angular';
+import { Boxes, CircleDot, Coins, Crown, Fuel, Layers, Users, Wheat } from 'lucide-angular';
 import { ExpenseCategory, ProductType } from '../models/ledger.models';
 
 export interface ProductStyle {
@@ -60,6 +60,16 @@ const PRODUCT_STYLES: Record<ProductType, ProductStyle> = {
     iconBox: 'bg-rose-100 text-rose-700',
     text: 'text-rose-700',
     icon: Crown,
+  },
+  [ProductType.GOLI]: {
+    hex: '#14b8a6',
+    lightHex: '#ccfbf1',
+    badge: 'bg-teal-50 text-teal-800 ring-1 ring-teal-600/20',
+    dot: 'bg-teal-500',
+    card: 'border-teal-200 bg-teal-50/60 hover:bg-teal-50',
+    iconBox: 'bg-teal-100 text-teal-700',
+    text: 'text-teal-700',
+    icon: CircleDot,
   },
 };
 

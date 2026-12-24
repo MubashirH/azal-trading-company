@@ -112,9 +112,9 @@ interface EditInventoryLinePreview {
         </button>
       </div>
 
-      <!-- Product-Type Stock KPI Grid (2x2 mobile, 4-col desktop) -->
+      <!-- Product-Type Stock KPI Grid (2-col mobile, 3-col tablet, 5-col desktop) -->
       <div
-        class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+        class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5"
         aria-label="Stock by product type"
       >
         @for (kpi of productStockKpis(); track kpi.productType) {

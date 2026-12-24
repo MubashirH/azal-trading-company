@@ -191,6 +191,7 @@ describe('MockLedgerService', () => {
       [ProductType.SANNA_MEDIUM]: 2_080_000,
       [ProductType.MEDIUM]: 360_000,
       [ProductType.BEST_RASI]: 625_000,
+      [ProductType.GOLI]: 0,
     });
     expect(service.remainingStockCostPaise()).toBe(5_190_000);
 

@@ -55,8 +55,8 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     const el: HTMLElement = fixture.nativeElement;
     const comp = fixture.componentInstance;
 
-    // Renamed product types
-    expect(PRODUCT_TYPES).toEqual(['Rasi', 'Sanna Medium', 'Medium', 'Best Rasi']);
+    // Product types including Goli
+    expect(PRODUCT_TYPES).toEqual(['Rasi', 'Sanna Medium', 'Medium', 'Best Rasi', 'Goli']);
     for (const pt of PRODUCT_TYPES) {
       expect(el.textContent).toContain(pt);
     }
@@ -77,7 +77,7 @@ describe('AnalyticsTabComponent & Shell navigation replacement', () => {
     expect(ledger.periodExpensesPaise()).toBeGreaterThan(0);
 
     // SVG plots & metric toggle
-    expect(comp.productDonutSegments().length).toBe(4);
+    expect(comp.productDonutSegments().length).toBe(PRODUCT_TYPES.length);
     expect(el.querySelector('svg[aria-label="Sales share by product type"]')).toBeTruthy();
     expect(el.querySelector('svg[aria-label="Monthly financial comparison bar chart"]')).toBeTruthy();
 

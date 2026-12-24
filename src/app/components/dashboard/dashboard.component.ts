@@ -245,7 +245,7 @@ export interface PendingCollectionItem {
           </div>
 
           <!-- Remaining Stock by Product Type (Beginning of Action & Status) -->
-          <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
             @for (item of ledger.productOrderSummaries(); track item.productType) {
               <button
                 type="button"

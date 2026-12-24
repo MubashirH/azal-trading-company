@@ -36,11 +36,13 @@ describe('InventoryTabComponent', () => {
     const sannaCost = el.querySelector(`[data-inventory-kpi-cost="${ProductType.SANNA_MEDIUM}"]`);
     const mediumCost = el.querySelector(`[data-inventory-kpi-cost="${ProductType.MEDIUM}"]`);
     const bestRasiCost = el.querySelector(`[data-inventory-kpi-cost="${ProductType.BEST_RASI}"]`);
+    const goliCost = el.querySelector(`[data-inventory-kpi-cost="${ProductType.GOLI}"]`);
 
     expect(rasiCost?.textContent).toContain('₹21,250');
     expect(sannaCost?.textContent).toContain('₹20,800');
     expect(mediumCost?.textContent).toContain('₹3,600');
     expect(bestRasiCost?.textContent).toContain('₹6,250');
+    expect(goliCost?.textContent).toContain('₹0');
 
     // Reactively updates when an order is edited (ord-6: 4 -> 1 bag restores 3 bags of Sanna Medium @ ₹52/kg = +₹3,900)
     ledger.editClientOrderBags({ orderId: 'ord-6', newBags: 1 });

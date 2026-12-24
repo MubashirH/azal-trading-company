@@ -28,6 +28,7 @@ export const ProductType = {
   SANNA_MEDIUM: 'Sanna Medium',
   MEDIUM: 'Medium',
   BEST_RASI: 'Best Rasi',
+  GOLI: 'Goli',
 } as const;
 export type ProductType = (typeof ProductType)[keyof typeof ProductType];
 
@@ -36,6 +37,7 @@ export const PRODUCT_TYPES: ProductType[] = [
   ProductType.SANNA_MEDIUM,
   ProductType.MEDIUM,
   ProductType.BEST_RASI,
+  ProductType.GOLI,
 ];
 
 export type PaymentTargetType = 'INVENTORY' | 'ORDER';
@@ -170,6 +172,7 @@ export interface BagEditPreview {
 export interface GroupBagEditLinePreview {
   orderId: string;
   productType: ProductType;
+  previousRatePerKgPaise: number;
   ratePerKgPaise: number;
   previousBags: number;
   newBags: number;
