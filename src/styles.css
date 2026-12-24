@@ -324,6 +324,24 @@ html.dark .text-sky-800 {
   color: #7dd3fc;
 }
 
+html.dark .bg-teal-50,
+html.dark .bg-teal-50\/60 {
+  background-color: rgba(20, 184, 166, 0.14);
+}
+
+html.dark .bg-teal-100 {
+  background-color: rgba(20, 184, 166, 0.24);
+}
+
+html.dark .border-teal-200 {
+  border-color: rgba(20, 184, 166, 0.34);
+}
+
+html.dark .text-teal-700,
+html.dark .text-teal-800 {
+  color: #5eead4;
+}
+
 html.dark .bg-violet-50,
 html.dark .bg-violet-50\/60 {
   background-color: rgba(139, 92, 246, 0.15);
@@ -426,6 +444,10 @@ html.dark .hover\:bg-emerald-100:hover {
 html.dark .hover\:bg-rose-50\/70:hover,
 html.dark .hover\:bg-rose-100:hover {
   background-color: rgba(244, 63, 94, 0.26);
+}
+
+html.dark .hover\:bg-teal-50:hover {
+  background-color: rgba(20, 184, 166, 0.24);
 }
 
 html.dark .group:hover td.group-hover\:bg-rose-100\/70 {
