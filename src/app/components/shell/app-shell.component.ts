@@ -12,6 +12,7 @@ import {
   Ellipsis,
   HandCoins,
   LayoutDashboard,
+  LogOut,
   LucideAngularModule,
   Moon,
   Package,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-angular';
 import { LedgerTab } from '../../models/ledger.models';
+import { FirebaseAuthService } from '../../services/firebase-auth.service';
 import { MockLedgerService } from '../../services/mock-ledger.service';
 import { PwaInstallService } from '../../services/pwa-install.service';
 import { ThemeService } from '../../services/theme.service';
@@ -329,6 +331,19 @@ interface NavItem {
               <lucide-icon [img]="RotateCcwIcon" class="h-3.5 w-3.5 text-amber-600" />
               <span class="hidden sm:inline">Clear Data</span>
             </button>
+
+            @if (auth.isEnabled()) {
+              <button
+                type="button"
+                (click)="signOut()"
+                title="Sign out"
+                aria-label="Sign out"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-rose-50 hover:text-rose-700 active:scale-[0.98] sm:px-2.5"
+              >
+                <lucide-icon [img]="LogOutIcon" class="h-3.5 w-3.5" />
+                <span class="hidden sm:inline">Sign Out</span>
+              </button>
+            }
           </div>
         </header>
 
@@ -701,6 +716,7 @@ interface NavItem {
   `,
 })
 export class AppShellComponent {
+  readonly auth = inject(FirebaseAuthService);
   readonly ledger = inject(MockLedgerService);
   readonly themeService = inject(ThemeService);
   readonly pwa = inject(PwaInstallService);
@@ -710,6 +726,7 @@ export class AppShellComponent {
   readonly MoonIcon = Moon;
   readonly SunIcon = Sun;
   readonly RotateCcwIcon = RotateCcw;
+  readonly LogOutIcon = LogOut;
   readonly WalletIcon = Wallet;
   readonly MoreIcon = Ellipsis;
   readonly DownloadIcon = Download;
@@ -839,6 +856,11 @@ export class AppShellComponent {
   confirmClearAllData(): void {
     this.ledger.clearAllData();
     this.clearConfirmOpen.set(false);
+  }
+
+  signOut(): void {
+    this.moreMenuOpen.set(false);
+    void this.auth.signOut();
   }
 
   formatCurrency(paise: number): string {

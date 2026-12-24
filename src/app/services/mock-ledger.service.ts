@@ -1,5 +1,8 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { buildLedgerSeedData } from '../data/ledger-seed.data';
+import { FirebaseAuthService } from './firebase-auth.service';
+import { FIREBASE_RUNTIME_ENABLED } from './firebase.client';
+import { FirestoreLedgerService, FirestoreLedgerSnapshot } from './firestore-ledger.service';
 import {
   BagEditPreview,
   ClientOrder,
@@ -60,6 +63,10 @@ export interface ActionResult<T = void> {
   providedIn: 'root',
 })
 export class MockLedgerService {
+  private readonly firebaseEnabled: boolean;
+  private readonly auth: FirebaseAuthService | null;
+  private readonly firestoreLedger: FirestoreLedgerService | null;
+  private cloudHydratedUid: string | null = null;
   private idCounter = 100;
 
   readonly activeTab = signal<LedgerTab>('dashboard');
@@ -90,7 +97,43 @@ export class MockLedgerService {
   });
 
   constructor() {
-    this.hydrateFromStorage();
+    let enabled = false;
+    let authSvc: FirebaseAuthService | null = null;
+    let fsSvc: FirestoreLedgerService | null = null;
+    try {
+      enabled = inject(FIREBASE_RUNTIME_ENABLED);
+      if (enabled) {
+        authSvc = inject(FirebaseAuthService);
+        fsSvc = inject(FirestoreLedgerService);
+      }
+    } catch {
+      enabled = false;
+    }
+
+    this.firebaseEnabled = enabled;
+    this.auth = authSvc;
+    this.firestoreLedger = fsSvc;
+
+    if (!this.firebaseEnabled) {
+      this.hydrateFromStorage();
+      return;
+    }
+
+    effect(() => {
+      const authenticated = this.auth?.isAuthenticated() ?? false;
+      const uid = this.auth?.userUid() ?? null;
+
+      if (authenticated && uid) {
+        if (this.cloudHydratedUid !== uid) {
+          this.cloudHydratedUid = uid;
+          void this.hydrateFromFirestore(uid);
+        }
+      } else if (this.cloudHydratedUid !== null) {
+        this.cloudHydratedUid = null;
+        this.firestoreLedger?.resetCache();
+        this.clearInMemoryState();
+      }
+    });
   }
 
   // ---------- Party & Month Selectors ----------
@@ -2469,68 +2512,147 @@ export class MockLedgerService {
     }
   }
 
-  private hydrateFromStorage(): void {
+  private clearInMemoryState(): void {
+    this.parties.set([]);
+    this.inventoryEntries.set([]);
+    this.clientOrders.set([]);
+    this.paymentRecords.set([]);
+    this.wastageEntries.set([]);
+    this.expenseEntries.set([]);
+    this.selectedMonth.set('ALL');
+    this.orderDateFilter.set('');
+    this.orderProductFilter.set('ALL');
+    this.pendingCollectionClientId.set(null);
+    this.idCounter = 1;
+  }
+
+  private computeNextCounter(snapshot: FirestoreLedgerSnapshot): number {
+    const allIds = [
+      ...snapshot.parties.map((p) => p.id),
+      ...snapshot.inventoryEntries.map((i) => i.id),
+      ...snapshot.clientOrders.map((o) => o.id),
+      ...snapshot.paymentRecords.map((p) => p.id),
+      ...snapshot.wastageEntries.map((w) => w.id),
+      ...snapshot.expenseEntries.map((e) => e.id),
+    ];
+    let maxNum = 0;
+    for (const id of allIds) {
+      const m = /-(\d+)$/.exec(id);
+      if (m) {
+        const n = Number(m[1]);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    const savedCounter =
+      typeof snapshot.idCounter === 'number' && snapshot.idCounter > 0 ? snapshot.idCounter : 1;
+    return Math.max(savedCounter, maxNum + 1);
+  }
+
+  private async hydrateFromFirestore(ownerUid: string): Promise<void> {
+    if (!this.firestoreLedger) return;
     try {
-      const raw = globalThis.localStorage?.getItem(LEDGER_STORAGE_KEY);
-      if (!raw) {
-        this.idCounter = 1;
-        return;
-      }
+      const cloud = await this.firestoreLedger.bootstrapAndLoad(ownerUid);
+      const cloudIsEmpty =
+        cloud.parties.length === 0 &&
+        cloud.inventoryEntries.length === 0 &&
+        cloud.clientOrders.length === 0 &&
+        cloud.paymentRecords.length === 0 &&
+        cloud.wastageEntries.length === 0 &&
+        cloud.expenseEntries.length === 0;
 
-      const parsed = JSON.parse(raw) as Partial<PersistedLedgerState> | null;
-      if (!parsed || typeof parsed !== 'object') {
-        this.idCounter = 1;
-        return;
-      }
-
-      const parties = Array.isArray(parsed.parties) ? parsed.parties : [];
-      const inventoryEntries = Array.isArray(parsed.inventoryEntries) ? parsed.inventoryEntries : [];
-      const clientOrders = Array.isArray(parsed.clientOrders) ? parsed.clientOrders : [];
-      const paymentRecords = Array.isArray(parsed.paymentRecords) ? parsed.paymentRecords : [];
-      const wastageEntries = Array.isArray(parsed.wastageEntries) ? parsed.wastageEntries : [];
-      const expenseEntries = Array.isArray(parsed.expenseEntries) ? parsed.expenseEntries : [];
-
-      this.parties.set(parties);
-      this.inventoryEntries.set(inventoryEntries);
-      this.clientOrders.set(clientOrders);
-      this.paymentRecords.set(paymentRecords);
-      this.wastageEntries.set(wastageEntries);
-      this.expenseEntries.set(expenseEntries);
-
-      const allIds = [
-        ...parties.map((p) => p.id),
-        ...inventoryEntries.map((i) => i.id),
-        ...clientOrders.map((o) => o.id),
-        ...paymentRecords.map((p) => p.id),
-        ...wastageEntries.map((w) => w.id),
-        ...expenseEntries.map((e) => e.id),
-      ];
-      let maxNum = 0;
-      for (const id of allIds) {
-        const m = /-(\d+)$/.exec(id);
-        if (m) {
-          const n = Number(m[1]);
-          if (n > maxNum) maxNum = n;
+      if (cloudIsEmpty) {
+        // One-time seamless migration if the browser already had local ledger data
+        const local = this.readLocalStorageSnapshot();
+        if (
+          local &&
+          (local.parties.length > 0 ||
+            local.inventoryEntries.length > 0 ||
+            local.clientOrders.length > 0 ||
+            local.expenseEntries.length > 0)
+        ) {
+          this.applySnapshot(local);
+          await this.firestoreLedger.queueSync(ownerUid, this.buildCurrentSnapshot());
+          this.clearLocalStorageOnly();
+          this.showToast('Migrated local ledger data to Cloud Firestore.', 'info');
+          return;
         }
       }
-      const savedCounter = typeof parsed.idCounter === 'number' && parsed.idCounter > 0 ? parsed.idCounter : 1;
-      this.idCounter = Math.max(savedCounter, maxNum + 1);
+
+      this.applySnapshot(cloud);
     } catch {
-      this.idCounter = 1;
+      this.showToast(
+        'Could not load cloud data. Ensure Firestore security rules are deployed.',
+        'warning',
+      );
     }
   }
 
+  private applySnapshot(snapshot: FirestoreLedgerSnapshot): void {
+    this.parties.set(snapshot.parties);
+    this.inventoryEntries.set(snapshot.inventoryEntries);
+    this.clientOrders.set(snapshot.clientOrders);
+    this.paymentRecords.set(snapshot.paymentRecords);
+    this.wastageEntries.set(snapshot.wastageEntries);
+    this.expenseEntries.set(snapshot.expenseEntries);
+    this.idCounter = this.computeNextCounter(snapshot);
+  }
+
+  private buildCurrentSnapshot(): FirestoreLedgerSnapshot {
+    return {
+      idCounter: this.idCounter,
+      parties: this.parties(),
+      inventoryEntries: this.inventoryEntries(),
+      clientOrders: this.clientOrders(),
+      paymentRecords: this.paymentRecords(),
+      wastageEntries: this.wastageEntries(),
+      expenseEntries: this.expenseEntries(),
+    };
+  }
+
+  private readLocalStorageSnapshot(): FirestoreLedgerSnapshot | null {
+    try {
+      const raw = globalThis.localStorage?.getItem(LEDGER_STORAGE_KEY);
+      if (!raw) return null;
+
+      const parsed = JSON.parse(raw) as Partial<PersistedLedgerState> | null;
+      if (!parsed || typeof parsed !== 'object') return null;
+
+      return {
+        idCounter: typeof parsed.idCounter === 'number' && parsed.idCounter > 0 ? parsed.idCounter : 1,
+        parties: Array.isArray(parsed.parties) ? parsed.parties : [],
+        inventoryEntries: Array.isArray(parsed.inventoryEntries) ? parsed.inventoryEntries : [],
+        clientOrders: Array.isArray(parsed.clientOrders) ? parsed.clientOrders : [],
+        paymentRecords: Array.isArray(parsed.paymentRecords) ? parsed.paymentRecords : [],
+        wastageEntries: Array.isArray(parsed.wastageEntries) ? parsed.wastageEntries : [],
+        expenseEntries: Array.isArray(parsed.expenseEntries) ? parsed.expenseEntries : [],
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private hydrateFromStorage(): void {
+    const local = this.readLocalStorageSnapshot();
+    if (!local) {
+      this.idCounter = 1;
+      return;
+    }
+    this.applySnapshot(local);
+  }
+
   private persistState(): void {
+    if (this.firebaseEnabled) {
+      const uid = this.auth?.userUid();
+      if (uid && this.auth?.isAuthenticated() && this.firestoreLedger) {
+        void this.firestoreLedger.queueSync(uid, this.buildCurrentSnapshot());
+      }
+      return;
+    }
+
     try {
       const payload: PersistedLedgerState = {
         version: 1,
-        idCounter: this.idCounter,
-        parties: this.parties(),
-        inventoryEntries: this.inventoryEntries(),
-        clientOrders: this.clientOrders(),
-        paymentRecords: this.paymentRecords(),
-        wastageEntries: this.wastageEntries(),
-        expenseEntries: this.expenseEntries(),
+        ...this.buildCurrentSnapshot(),
       };
       globalThis.localStorage?.setItem(LEDGER_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -2538,11 +2660,21 @@ export class MockLedgerService {
     }
   }
 
-  private removePersistedState(): void {
+  private clearLocalStorageOnly(): void {
     try {
       globalThis.localStorage?.removeItem(LEDGER_STORAGE_KEY);
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  private removePersistedState(): void {
+    this.clearLocalStorageOnly();
+    if (this.firebaseEnabled) {
+      const uid = this.auth?.userUid();
+      if (uid && this.auth?.isAuthenticated() && this.firestoreLedger) {
+        void this.firestoreLedger.queueClearAll(uid);
+      }
     }
   }
 }
